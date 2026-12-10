@@ -67,14 +67,18 @@ def ask(q: str):
     typer.echo(f"route: {r}")
     if r in ("sql", "both"):
         try:
-            sql = sqlqa.generate_sql(q)
-            if not sqlqa.is_select_only(sql):
-                typer.echo("Generated query failed the safety guard.")
-            else:
-                typer.echo(sql)
-                columns, rows = sqlqa.run_sql(sql)
+            sql, path = sqlqa.generate_sql(q)
+            typer.echo(f"path: {path}")
+            typer.echo(sql)
+            columns, rows = sqlqa.run_sql(sql)
+            if rows:
                 for row in rows[:20]:
                     typer.echo(dict(zip(columns, row)))
+            else:
+                typer.echo("No results.")
+        except ValueError as exc:
+            # show the generated SQL and the reason on guard/SQLite failure
+            typer.echo(f"SQL path failed: {exc}")
         except Exception as exc:  # noqa: BLE001
             typer.echo(f"SQL path failed: {exc}")
     if r in ("rag", "both"):

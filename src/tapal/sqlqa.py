@@ -1,7 +1,14 @@
-"""Text-to-SQL over the articles table with a SELECT-only guard (read-only)."""
+"""Text-to-SQL over the articles table with a SELECT-only guard (read-only).
+
+Deterministic templates run first; the LLM is used only when no template
+matches.  The generation path ("template" | "llm") is recorded on
+generate_sql.last_path so the CLI/UI can display it.
+"""
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import sqlite3
 from typing import Any
@@ -13,6 +20,142 @@ COLUMNS = ("id", "title", "source", "published", "snippet", "link", "category", 
 SCHEMA_SNIPPET = ", ".join(COLUMNS)
 
 BANNED = re.compile(r"\b(insert|update|delete|drop|alter|create|replace|attach|pragma|exec|xp_|--|/\*)\b", re.I)
+
+# ---- deterministic template detection -------------------------------------
+
+CATEGORY_WORDS = ["govt scheme", "crime", "accident", "tourism", "civic", "weather", "politics"]
+GROUP_BY_WORDS = ["taluka", "district", "locality", "source", "category"]
+TIME_WINDOW_SQL = {
+    "today": "date(published) >= date('now')",
+    "this week": "date(published) >= date('now', '-6 days')",
+    "this month": "date(published) >= date('now', 'start of month')",
+}
+DEFAULT_LIMIT = 10
+
+_PLACES_CACHE: list[dict[str, Any]] | None = None
+
+
+def _load_places() -> list[dict[str, Any]]:
+    global _PLACES_CACHE
+    if _PLACES_CACHE is None:
+        import json
+
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "places.json"),
+                  encoding="utf-8") as fh:
+            _PLACES_CACHE = json.load(fh).get("places", [])
+    return _PLACES_CACHE
+
+
+def _detect(question: str) -> dict[str, Any]:
+    q = question.lower()
+    found: dict[str, Any] = {}
+    for cat in CATEGORY_WORDS:
+        if cat in q:
+            found["category"] = cat
+            break
+    if "sentiment" in q:
+        found["sentiment"] = True
+    for gb in GROUP_BY_WORDS:
+        if gb in q:
+            found["group_by"] = gb
+            break
+    for tw in TIME_WINDOW_SQL:
+        if tw in q:
+            found["time_window"] = tw
+            break
+    m = re.search(r"\b(?:top|latest|last)\s+(\d+)\b", q)
+    if m:
+        found["limit"] = int(m.group(1))
+    # locality detection: any place name/alias appearing in the question
+    places = _load_places()
+    for p in places:
+        candidates = [p["name"]] + p.get("aliases", [])
+        for c in candidates:
+            if c and c.lower() in q:
+                found["locality"] = p["name"]
+                break
+        if "locality" in found:
+            break
+    return found
+
+
+def template_sql(question: str) -> tuple[str, tuple[Any, ...]] | None:
+    """Return (sql, params) for a matching deterministic template, else None."""
+    d = _detect(question)
+    if not d:
+        return None
+    cat = d.get("category")
+    gb = d.get("group_by")
+    tw_sql = TIME_WINDOW_SQL.get(d.get("time_window", ""), "")
+    limit = d.get("limit", DEFAULT_LIMIT)
+
+    # top-N by group for a category in a time window
+    if cat and gb and gb != "category":
+        sql = (
+            f"SELECT {gb}, COUNT(*) AS n FROM articles WHERE category = ? "
+        )
+        params: list[Any] = [cat]
+        if tw_sql:
+            sql += f"AND {tw_sql} "
+        sql += f"AND {gb} IS NOT NULL GROUP BY {gb} ORDER BY n DESC LIMIT {limit}"
+        return sql, tuple(params)
+
+    # sentiment by category (checked before plain count)
+    if cat and d.get("sentiment"):
+        return "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? GROUP BY sentiment", (cat,)
+
+    # count by category
+    if cat and not gb:
+        return "SELECT COUNT(*) AS n FROM articles WHERE category = ?", (cat,)
+
+    # latest N articles for a locality
+    if d.get("locality") and ("latest" in question.lower() or "recent" in question.lower()):
+        return (
+            "SELECT title, source, published FROM articles WHERE locality = ? ORDER BY published DESC LIMIT ?",
+            (d["locality"], limit),
+        )
+
+    return None
+
+
+# ---- LLM fallback ---------------------------------------------------------
+
+SQL_SYSTEM = f"""You write SQLite SELECT queries for the table articles({SCHEMA_SNIPPET}).
+Rules: return only one SELECT statement, no comments, no DML/DDL, no attached databases.
+Available columns: {SCHEMA_SNIPPET}.
+Published is stored as 'YYYY-MM-DD HH:MM:SS' UTC text.
+Allowed categories: {', '.join(['crime', 'accident', 'govt_scheme', 'tourism', 'civic', 'environment', 'politics', 'economy', 'weather', 'other'])}.
+Allowed talukas: Pernem, Bardez, Tiswadi, Bicholim, Sattari, Ponda, Mormugao, Salcete, Quepem, Sanguem, Canacona, Dharbandora.
+Allowed districts: North Goa, South Goa.
+"""
+
+FEW_SHOT = [
+    ("which taluka had the most crime news this week",
+     "SELECT taluka, COUNT(*) AS n FROM articles WHERE category = ? AND date(published) >= date('now', '-6 days') AND taluka IS NOT NULL GROUP BY taluka ORDER BY n DESC LIMIT 10"),
+    ("how many accident news in north goa",
+     "SELECT COUNT(*) AS n FROM articles WHERE category = ? AND district = ?"),
+    ("latest 5 articles for panaji",
+     "SELECT title, source, published FROM articles WHERE locality = ? ORDER BY published DESC LIMIT 5"),
+    ("sentiment for tourism",
+     "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? GROUP BY sentiment"),
+    ("top 3 district by govt scheme",
+     "SELECT district, COUNT(*) AS n FROM articles WHERE category = ? AND district IS NOT NULL GROUP BY district ORDER BY n DESC LIMIT 3"),
+]
+
+
+def _few_shot_prompt(question: str) -> str:
+    lines = ["Examples (question -> SQL):"]
+    for qq, sql in FEW_SHOT:
+        lines.append(f"Q: {qq}")
+        lines.append(f"A: {sql}")
+    lines.append(f"Q: {question}")
+    lines.append("A: return only the SQL, no markdown fences.")
+    return "\n".join(lines)
+
+
+# ---- public API -----------------------------------------------------------
+
+last_path: str = "template"
 
 
 def _strip_comments(sql: str) -> str:
@@ -57,32 +200,78 @@ def run_sql(sql: str, params: tuple[Any, ...] = (), db_path: str | None = None
     return columns, rows
 
 
-SQL_SYSTEM = f"""You write SQLite SELECT queries for the table articles({SCHEMA_SNIPPET}).
-Rules: return only one SELECT statement, no comments, no DML/DDL, no attached databases.
-Available columns: {SCHEMA_SNIPPET}.
-Published is stored as 'YYYY-MM-DD HH:MM:SS' UTC text.
-"""
+def extract_sql(text: str) -> str:
+    """Robustly extract the first SELECT statement from LLM output.
+
+    Strips markdown code fences and surrounding prose, then returns the first
+    statement that starts with SELECT (up to its first semicolon or end of text).
+    """
+    # Remove markdown fences
+    text = re.sub(r"```sql\s*", "", text, flags=re.I)
+    text = re.sub(r"```\s*", "", text)
+    # Find the first SELECT ... statement
+    m = re.search(r"(select[^;]*)", text, re.I | re.S)
+    if not m:
+        return text.strip()
+    cand = m.group(1).strip()
+    # trim at first semicolon
+    end = cand.find(";")
+    if end != -1:
+        cand = cand[:end]
+    return cand.strip()
 
 
-def _extract_sql(text: str) -> str:
-    m = re.search(r"```sql\s*(.*?)```", text, re.S | re.I)
-    if m:
-        return m.group(1).strip()
-    m = re.search(r"(select.*)", text, re.S | re.I)
-    if m:
-        cand = m.group(1).strip()
-        end = cand.rfind(";")
-        return cand[: end + 1] if end != -1 else cand
-    return text.strip()
+def generate_sql(question: str, chat_completion=None) -> tuple[str, str]:
+    """Return (sql, path) where path is 'template' or 'llm'.
 
+    Templates are tried first.  On failure the LLM is called with the schema,
+    allowed values and few-shot examples, with one repair retry that includes
+    the error message.
+    """
+    global last_path
+    templ = template_sql(question)
+    if templ is not None:
+        last_path = "template"
+        return templ
 
-def generate_sql(question: str, chat_completion=None) -> str:
+    last_path = "llm"
     if chat_completion is None:
         from tapal.llm import chat_completion as _cc
         chat_completion = _cc
+
     messages = [
         {"role": "system", "content": SQL_SYSTEM},
-        {"role": "user", "content": f"Question: {question}\nReturn only the SQL."},
+        {"role": "user", "content": _few_shot_prompt(question)},
     ]
     text = chat_completion(messages, temperature=0, max_tokens=300)
-    return _extract_sql(text)
+    sql = extract_sql(text)
+
+    if not is_select_only(sql):
+        raise ValueError(f"Generated SQL failed the safety guard: {sql}")
+    try:
+        run_sql(sql)
+    except sqlite3.OperationalError as exc:  # noqa: BLE001
+        if "unable to open" in str(exc) or "cannot open" in str(exc):
+            pass  # DB not created yet; trust the guard
+        else:
+            raise ValueError(f"Generated SQL failed to execute: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        # one repair retry including the error message
+        repair_msg = [
+            {"role": "system", "content": SQL_SYSTEM},
+            {"role": "user", "content": _few_shot_prompt(question)},
+            {"role": "assistant", "content": sql},
+            {"role": "user", "content": f"That SQL failed with: {exc}\nReturn only corrected SQL, no markdown fences."},
+        ]
+        text2 = chat_completion(repair_msg, temperature=0, max_tokens=300)
+        sql = extract_sql(text2)
+        if not is_select_only(sql):
+            raise ValueError(f"Generated SQL failed the safety guard: {sql}")
+        try:
+            run_sql(sql)
+        except sqlite3.OperationalError as exc2:  # noqa: BLE001
+            if "unable to open" in str(exc2) or "cannot open" in str(exc2):
+                pass
+            else:
+                raise ValueError(f"Generated SQL failed to execute: {exc2}")
+    return sql
