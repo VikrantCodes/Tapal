@@ -2,9 +2,11 @@
 
 A map-first local news tool for Goa. See a self-drawn Goa map (Plotly, no map tiles) with news pins, filter by category/area/time, read AI summaries linked to the source, and ask questions over the news database.
 
-## Screenshot
+## Screenshots
 
-![Goa map with news pins](docs/map_screenshot.png)
+![Demo mode: crime filter, side panel open](docs/map_demo.png)
+
+![All categories: coloured pins on the real Goa boundary](docs/map_all.png)
 
 ## Setup
 
