@@ -10,7 +10,7 @@ class FakeLLM:
         self.responses = list(responses)
         self.calls = 0
 
-    def __call__(self, messages, temperature=0.2, max_tokens=1000, retries=3):
+    def __call__(self, messages, temperature=0.2, max_tokens=1000, retries=3, **kwargs):
         self.calls += 1
         return self.responses.pop(0)
 
@@ -40,22 +40,24 @@ def test_enrich_retry_invalid_json_once(monkeypatch):
     assert fake.calls == 2
 
 
-def test_enrich_invalid_json_twice_skipped(monkeypatch, caplog):
+def test_enrich_invalid_json_twice_falls_back_to_rules(monkeypatch):
     fake = FakeLLM(["not json", "still not json"])
     monkeypatch.setattr(enrich, "chat_completion", fake)
     out = enrich.enrich_rows(_batch(2))
-    assert out == []
-    assert fake.calls == 2
-    assert "Skipping batch" in caplog.text
+    assert len(out) == 2  # rule-based fallback for both
+    assert all(o["category"] == "other" for o in out)
+    assert all(o["summary"] for o in out)
+    assert fake.calls == 4  # 2 attempts per article (split to singles)
 
 
-def test_enrich_validation_failure_skipped(monkeypatch):
+def test_enrich_validation_failure_falls_back_to_rules(monkeypatch):
     fake = FakeLLM([
         '[{"id":0,"category":"not-a-category","locality":"Panaji","sentiment":5,"summary":"x"}]'
     ])
     monkeypatch.setattr(enrich, "chat_completion", fake)
     out = enrich.enrich_rows(_batch(1))
-    assert out == []
+    assert len(out) == 1
+    assert out[0]["category"] == "other"
 
 
 def test_enrich_empty():
@@ -66,6 +68,7 @@ def test_enrich_db_update(monkeypatch, tmp_path):
     monkeypatch.setattr(enrich, "chat_completion", FakeLLM([
         '[{"id":1,"category":"govt_scheme","locality":"Ponda","sentiment":1,"summary":"Scheme for farmers"}]'
     ]))
+    monkeypatch.setattr(enrich, "index_add", lambda rows: None)
     from tapal.store import clean_and_store, connect, get_articles
     db = tmp_path / "tapal.db"
     clean_and_store([{

@@ -156,7 +156,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
                 }
             )
         if not new_rows:
-            return 0
+            return []
         conn.executemany(
             """
             INSERT INTO articles
@@ -166,7 +166,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
             new_rows,
         )
         conn.commit()
-        return len(new_rows)
+        return new_rows
     finally:
         conn.close()
 

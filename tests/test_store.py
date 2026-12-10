@@ -52,13 +52,13 @@ ARTICLES = [
 def test_dedupe_by_link_and_near_title(tmp_path):
     db = tmp_path / "tapal.db"
     n1 = clean_and_store(ARTICLES[:2], db_path=str(db))
-    assert n1 == 2
+    assert len(n1) == 2
     # duplicate link
     n2 = clean_and_store([ARTICLES[0]], db_path=str(db))
-    assert n2 == 0
+    assert len(n2) == 0
     # near-identical title, different link -> deduped
     n3 = clean_and_store([ARTICLES[2]], db_path=str(db))
-    assert n3 == 0
+    assert len(n3) == 0
     df = get_articles(db_path=str(db))
     assert len(df) == 2
 

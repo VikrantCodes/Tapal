@@ -15,6 +15,16 @@ CHAT_MODEL = os.getenv("CHAT_MODEL", "nvidia_nim/meta/llama-3.1-70b-instruct")
 BATCH_SIZE = int(os.getenv("BATCH_SIZE", "10"))
 TOP_K = int(os.getenv("TOP_K", "5"))
 
+# Ollama (local, default provider). TAG default is the Liquid LFM model.
+OLLAMA_API_BASE = os.getenv("OLLAMA_API_BASE", "http://localhost:11434")
+OLLAMA_TAG = os.getenv("OLLAMA_TAG", "lfm3:1.7b")
+ENRICH_MODEL = os.getenv("ENRICH_MODEL", f"ollama_chat/{OLLAMA_TAG}")
+ROUTER_MODEL = os.getenv("ROUTER_MODEL", f"ollama_chat/{OLLAMA_TAG}")
+ANSWER_MODEL = os.getenv("ANSWER_MODEL", f"ollama_chat/{OLLAMA_TAG}")
+FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", f"ollama_chat/{OLLAMA_TAG}")
+LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
+EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "default")  # default | ollama
+
 # --- Paths -----------------------------------------------------------------
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA_DIR = os.path.join(BASE_DIR, "data")

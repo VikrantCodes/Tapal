@@ -7,6 +7,7 @@ import typer
 from tapal.scrapers import run_all
 from tapal.store import clean_and_store
 from tapal.enrich import enrich as run_enrich
+from tapal import index as tapal_index
 
 app = typer.Typer(help="Tapal - Goa's news, dispatched on a map")
 
@@ -16,7 +17,18 @@ def scrape(limit: int = 10):
     """Scrape all Goan news sources and store new articles."""
     articles = run_all(limit=limit)
     inserted = clean_and_store(articles)
-    typer.echo(f"fetched {len(articles)} articles, inserted {inserted} new")
+    try:
+        tapal_index.add_articles(inserted)
+    except Exception as exc:  # noqa: BLE001
+        typer.echo(f"Indexing skipped: {exc}")
+    typer.echo(f"fetched {len(articles)} articles, inserted {len(inserted)} new")
+
+
+@app.command()
+def index():
+    """Rebuild the Chroma vector collection from SQLite."""
+    n = tapal_index.rebuild()
+    typer.echo(f"indexed {n} articles")
 
 
 @app.command()
