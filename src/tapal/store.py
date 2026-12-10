@@ -254,3 +254,27 @@ def distinct(db_path: str = DB_PATH, column: str = "category") -> list[str]:
     finally:
         conn.close()
     return [r[0] for r in rows]
+
+
+def backfill_locations(db_path: str = DB_PATH) -> int:
+    """Keyword-locate articles that were ingested before location filling existed."""
+    from tapal.places import load_places, match_place, place_by_name
+
+    places = load_places()
+    conn = connect(db_path)
+    try:
+        rows = conn.execute("SELECT id, title, snippet FROM articles WHERE locality IS NULL OR locality = 'Goa-wide'").fetchall()
+        updated = 0
+        for rid, title, snippet in rows:
+            place_name = match_place(f"{title or ''} {snippet or ''}")
+            if place_name:
+                p = place_by_name(place_name, places)
+                conn.execute(
+                    "UPDATE articles SET locality = ?, taluka = ?, district = ?, lat = ?, lon = ? WHERE id = ?",
+                    (p["name"], p["taluka"], p["district"], p["lat"], p["lon"], rid),
+                )
+                updated += 1
+        conn.commit()
+        return updated
+    finally:
+        conn.close()
