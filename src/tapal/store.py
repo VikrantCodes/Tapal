@@ -1,0 +1,246 @@
+"""Store: pandas clean/dedupe, SQLite articles table, parameterised filters."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pandas as pd
+from difflib import SequenceMatcher
+
+from tapal.config import DB_PATH
+
+TITLE_NEAR_DUP_RATIO = 0.92
+
+CREATE_SQL = """
+CREATE TABLE IF NOT EXISTS articles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    source TEXT NOT NULL,
+    published TEXT,
+    snippet TEXT,
+    link TEXT UNIQUE,
+    category TEXT,
+    locality TEXT,
+    taluka TEXT,
+    district TEXT,
+    lat REAL,
+    lon REAL,
+    sentiment INTEGER,
+    summary TEXT,
+    fetched_at TEXT NOT NULL
+);
+"""
+
+
+def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
+    os_makedirs(db_path)
+    conn = sqlite3.connect(db_path)
+    conn.execute(CREATE_SQL)
+    conn.commit()
+    return conn
+
+
+def os_makedirs(db_path: str) -> None:
+    import os
+
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+
+
+def _parse_published(published: str | None) -> str | None:
+    """Normalise published to ISO-8601 UTC; best effort, returns None if unknown."""
+    if not published:
+        return None
+    published = published.strip()
+    try:
+        from email.utils import parsedate_to_datetime
+
+        dt = parsedate_to_datetime(published)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        pass
+    # "10 Dec" style (goa.gov.in) -> current year
+    try:
+        dt = datetime.strptime(published, "%d %b")
+        dt = dt.replace(year=datetime.now().year, tzinfo=timezone.utc)
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return published
+
+
+def _near_duplicate_title(existing: list[str], title: str, ratio: float = TITLE_NEAR_DUP_RATIO) -> bool:
+    for old in existing:
+        if SequenceMatcher(None, old.lower(), title.lower()).ratio() >= ratio:
+            return True
+    return False
+
+
+def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> int:
+    """Clean, dedupe (by link and near-identical title), insert new articles.
+
+    Returns the number of newly inserted rows.
+    """
+    if not articles:
+        return 0
+    df = pd.DataFrame(articles)
+    for col in ("title", "source", "link", "snippet", "published", "category", "locality", "taluka", "district", "summary"):
+        if col not in df.columns:
+            df[col] = None
+    df["title"] = df["title"].astype(str).str.strip()
+    df["link"] = df["link"].astype(str).str.strip()
+    df["published"] = df["published"].apply(_parse_published)
+    df = df[df["title"].ne("") & df["link"].ne("")]
+    df = df.drop_duplicates(subset=["link"], keep="first")
+
+    conn = connect(db_path)
+    try:
+        existing_links = {r[0] for r in conn.execute("SELECT link FROM articles")}
+        existing_titles = [r[0] for r in conn.execute("SELECT title FROM articles")]
+        new_rows: list[dict[str, Any]] = []
+        seen_links = set(existing_links)
+        seen_titles = list(existing_titles)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        for row in df.to_dict("records"):
+            link = row["link"]
+            title = str(row["title"])
+            if link in seen_links or _near_duplicate_title(seen_titles, title):
+                continue
+            seen_links.add(link)
+            seen_titles.append(title)
+            new_rows.append(
+                {
+                    "title": title,
+                    "source": row.get("source"),
+                    "published": row.get("published"),
+                    "snippet": row.get("snippet"),
+                    "link": link,
+                    "category": row.get("category"),
+                    "locality": row.get("locality"),
+                    "taluka": row.get("taluka"),
+                    "district": row.get("district"),
+                    "lat": row.get("lat"),
+                    "lon": row.get("lon"),
+                    "sentiment": row.get("sentiment"),
+                    "summary": row.get("summary"),
+                    "fetched_at": now,
+                }
+            )
+        if not new_rows:
+            return 0
+        conn.executemany(
+            """
+            INSERT INTO articles
+            (title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, fetched_at)
+            VALUES (:title, :source, :published, :snippet, :link, :category, :locality, :taluka, :district, :lat, :lon, :sentiment, :summary, :fetched_at)
+            """,
+            new_rows,
+        )
+        conn.commit()
+        return len(new_rows)
+    finally:
+        conn.close()
+
+
+def _time_clause(column: str, rng: str) -> tuple[str, list[Any]]:
+    now = datetime.now(timezone.utc)
+    spans = {"24h": 1, "7d": 7, "30d": 30}
+    days = spans.get(rng)
+    if days is None:
+        return "", []
+    since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    return f" AND {column} >= ?", [since]
+
+
+def filter_sql(
+    category: list[str] | None = None,
+    district: list[str] | None = None,
+    taluka: list[str] | None = None,
+    locality: list[str] | None = None,
+    sentiment: list[int] | None = None,
+    time_range: str | None = None,
+    search: str | None = None,
+) -> tuple[str, list[Any]]:
+    """Build a parameterised SELECT WHERE clause + params. All filters parameterised."""
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    def add(values: list[Any], template: str) -> None:
+        if not values:
+            return
+        placeholders = ",".join("?" for _ in values)
+        clauses.append(template.format(placeholders=placeholders))
+        params.extend(values)
+
+    if category:
+        add(list(category), "category IN ({placeholders})")
+    if district:
+        add(list(district), "district IN ({placeholders})")
+    if taluka:
+        add(list(taluka), "taluka IN ({placeholders})")
+    if locality:
+        add(list(locality), "locality IN ({placeholders})")
+    if sentiment:
+        add([str(s) for s in sentiment], "sentiment IN ({placeholders})")
+    if time_range:
+        clause, p = _time_clause("published", time_range)
+        if clause:
+            clauses.append(clause[4:])  # strip leading " AND "
+            params.extend(p)
+    if search:
+        clauses.append("(title LIKE ? OR snippet LIKE ?)")
+        like = f"%{search}%"
+        params.extend([like, like])
+
+    where = " AND ".join(clauses)
+    if where:
+        where = "WHERE " + where
+    return where, params
+
+
+def get_articles(
+    db_path: str = DB_PATH,
+    category: list[str] | None = None,
+    district: list[str] | None = None,
+    taluka: list[str] | None = None,
+    locality: list[str] | None = None,
+    sentiment: list[int] | None = None,
+    time_range: str | None = None,
+    search: str | None = None,
+    order_by: str = "published DESC",
+) -> pd.DataFrame:
+    where, params = filter_sql(category, district, taluka, locality, sentiment, time_range, search)
+    sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary FROM articles {where} ORDER BY {order_by}"
+    conn = connect(db_path)
+    try:
+        df = pd.read_sql_query(sql, conn, params=params)
+    finally:
+        conn.close()
+    return df
+
+
+def locality_counts(db_path: str = DB_PATH) -> pd.DataFrame:
+    conn = connect(db_path)
+    try:
+        df = pd.read_sql_query(
+            """
+            SELECT locality, COUNT(*) AS n
+            FROM articles
+            GROUP BY locality
+            """,
+            conn,
+        )
+    finally:
+        conn.close()
+    return df
+
+
+def distinct(db_path: str = DB_PATH, column: str = "category") -> list[str]:
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(f"SELECT DISTINCT {column} FROM articles WHERE {column} IS NOT NULL").fetchall()
+    finally:
+        conn.close()
+    return [r[0] for r in rows]

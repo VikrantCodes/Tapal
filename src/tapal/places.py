@@ -1,0 +1,57 @@
+"""Place matching: load data/places.json, keyword match against names/aliases."""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
+from tapal.config import GOA_LAT_MAX, GOA_LAT_MIN, GOA_LON_MAX, GOA_LON_MIN, PLACES_PATH
+
+_PLACES_CACHE: list[dict[str, Any]] | None = None
+
+
+def load_places(path: str = PLACES_PATH) -> list[dict[str, Any]]:
+    global _PLACES_CACHE
+    if _PLACES_CACHE is None:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        _PLACES_CACHE = data.get("places", [])
+        for p in _PLACES_CACHE:
+            if not (GOA_LAT_MIN <= p["lat"] <= GOA_LAT_MAX and GOA_LON_MIN <= p["lon"] <= GOA_LON_MAX):
+                raise ValueError(f"place {p['name']} outside Goa bounds: {p['lat']}, {p['lon']}")
+    return _PLACES_CACHE
+
+
+def reset_places_cache() -> None:
+    global _PLACES_CACHE
+    _PLACES_CACHE = None
+
+
+def match_place(text: str, places: list[dict[str, Any]] | None = None) -> str | None:
+    """Return the place name whose name or alias appears in text (case-insensitive).
+
+    Longest alias wins to avoid short partial matches (e.g. 'goa' inside 'Margao').
+    Returns None when nothing matches.
+    """
+    if places is None:
+        places = load_places()
+    low = text.lower()
+    best: str | None = None
+    best_len = 0
+    for p in places:
+        candidates = [p["name"]] + p.get("aliases", [])
+        for cand in candidates:
+            if cand and cand.lower() in low and len(cand) > best_len:
+                best = p["name"]
+                best_len = len(cand)
+    return best
+
+
+def place_by_name(name: str, places: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    if places is None:
+        places = load_places()
+    for p in places:
+        if p["name"] == name:
+            return p
+    return None
