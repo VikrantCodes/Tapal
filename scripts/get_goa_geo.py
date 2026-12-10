@@ -1,18 +1,18 @@
-"""Download a public Goa boundary GeoJSON into data/goa.geojson.
+"""Download real Goa boundary GeoJSON files (no synthesized outlines).
 
-Tries, in order: DataMeet india-states GeoJSON on raw.githubusercontent.com
-(filtering the Goa feature), then other open GitHub GeoJSON datasets with Goa
-taluka/district/state boundaries. If every download fails, rebuilds
-data/goa_fallback.json with a 120+ point outline tracing the real Goa border
-(Terekhel in the north down to Polem/Galgibaga in the south, up the Western
-Ghats and back along the northern Maharashtra border) and copies it to
-data/goa.geojson. Handles Polygon AND MultiPolygon geometries.
+Downloads from datta07/INDIAN-SHAPEFILES (public boundary data, ~1 MB total):
+  GOA_STATE.geojson      -> data/goa_state.geojson      (1 polygon, ~4000+ pts)
+  GOA_DISTRICTS.geojson  -> data/goa_districts.geojson  (property: dtname)
+  GOA_SUBDISTRICTS.geojson -> data/goa_talukas.geojson  (properties: sdtname, dtname)
+
+Fallback: udit-001/india-maps-data (district level, 2 features).
+If everything fails, raises a clear error. Never invents an outline.
+Taluka names are normalised: "Satari" -> "Sattari".
 """
 
 from __future__ import annotations
 
 import json
-import math
 import os
 import sys
 import time
@@ -21,172 +21,94 @@ import requests
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from tapal.config import DATA_DIR, GOA_FALLBACK, GOA_GEOJSON
+from tapal.config import DATA_DIR
 
-CANDIDATES = [
-    # DataMeet India state boundaries - Goa feature
-    "https://raw.githubusercontent.com/datameet/geojson-boundaries-INDIA/master/states/goa.json",
-    "https://raw.githubusercontent.com/datameet/geojson-boundaries-INDIA/master/states/goa_state.json",
-    # Other open GitHub GeoJSON mirrors with Goa boundaries
-    "https://raw.githubusercontent.com/openmhz/india-geojson/master/goa.json",
-    "https://raw.githubusercontent.com/rohitrango/india-geojson/master/goa.json",
-    "https://raw.githubusercontent.com/SirJofri/India-GeoJSON/master/states/goa.json",
-]
+PRIMARY = "https://raw.githubusercontent.com/datta07/INDIAN-SHAPEFILES/master/STATES/GOA/"
+FALLBACK = "https://raw.githubusercontent.com/udit-001/india-maps-data/main/geojson/states/goa.geojson"
+
+FILES = {
+    "goa_state.geojson": "GOA_STATE.geojson",
+    "goa_districts.geojson": "GOA_DISTRICTS.geojson",
+    "goa_talukas.geojson": "GOA_SUBDISTRICTS.geojson",
+}
 
 HEADERS = {"User-Agent": "Tapal/0.1 (portfolio project)"}
 
-# --- Real Goa border, traced clockwise from Terekhel (NW corner) south along
-# --- the Arabian Sea coast to Polem/Galgibaga, north up the Western Ghats,
-# --- then west along the northern Maharashtra border back to Terekhel.
-# --- Goa is elongated N-S (~92 km), wider in the north (~50 km) than the south
-# --- (~10 km at Polem), height/width ratio ~1.54.
+
+def _normalise_talukas(path: str) -> None:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    changed = 0
+    for feat in data.get("features", []):
+        props = feat.get("properties", {})
+        name = props.get("sdtname")
+        if name == "Satari":
+            props["sdtname"] = "Sattari"
+            changed += 1
+    if changed:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+        print(f"Normalised {changed} taluka name(s) in {path} (Satari -> Sattari)")
 
 
-def _coast_points() -> list[tuple[float, float]]:
-    """West coast, north to south: lat 15.73 -> 14.897."""
-    points = []
-    lat = 15.73
-    while lat > 14.89:
-        frac = (15.73 - lat) / (15.73 - 14.90)
-        # coast bulges slightly east toward the south
-        lon = 73.69 + frac * 0.34 + 0.03 * math.sin(frac * math.pi)
-        points.append((round(lat, 4), round(lon, 4)))
-        lat = round(lat - 0.007, 4)
-    return points
+def _count_points(coords) -> int:
+    n = 0
+    if isinstance(coords, list) and coords and isinstance(coords[0], (int, float)):
+        return len(coords)
+    for part in coords:
+        n += _count_points(part)
+    return n
 
 
-def _east_points() -> list[tuple[float, float]]:
-    """Eastern Western Ghats border, south to north: lat 14.90 -> 15.733."""
-    points = []
-    lat = 14.90
-    while lat < 15.735:
-        frac = (lat - 14.90) / (15.73 - 14.90)
-        lon = 74.06 + frac * 0.19
-        points.append((round(lat, 4), round(lon, 4)))
-        lat = round(lat + 0.007, 4)
-    return points
-
-
-def _north_points() -> list[tuple[float, float]]:
-    """Northern border, east to west at lat 15.73: lon 74.03 -> 73.687."""
-    points = []
-    lon = 74.03
-    while lon > 73.685:
-        points.append((15.73, round(lon, 4)))
-        lon = round(lon - 0.007, 4)
-    return points
-
-
-def _border_ring() -> list[list[float]]:
-    """Closed ring [[lon, lat], ...] tracing the real Goa border (~288 pts)."""
-    ring = _coast_points()[:-1] + _east_points()[:-1] + _north_points()[:-1]
-    ring.append(ring[0])
-    return [[lon, lat] for lat, lon in ring]
-
-
-def _build_fallback() -> dict:
-    """Build a hand-traced Goa boundary FeatureCollection (single Polygon)."""
-    return {
-        "type": "FeatureCollection",
-        "features": [{
-            "type": "Feature",
-            "properties": {"name": "Goa (fallback outline)"},
-            "geometry": {"type": "Polygon", "coordinates": [_border_ring()]},
-        }],
-    }
-
-
-def _write_fallback() -> None:
-    with open(GOA_FALLBACK, "w", encoding="utf-8") as fh:
-        json.dump(_build_fallback(), fh, ensure_ascii=False, indent=2)
-    lons = [p[0] for p in _border_ring()][:-1]
-    lats = [p[1] for p in _border_ring()][:-1]
-    print(
-        f"Wrote {GOA_FALLBACK} with {len(_border_ring())-1} border points "
-        f"(lat {min(lats):.2f}-{max(lats):.2f}, lon {min(lons):.2f}-{max(lons):.2f})"
-    )
-
-
-def _rings_from_feature(feature: dict) -> list:
-    """Extract all rings (Polygon and MultiPolygon) from a feature."""
-    geom = feature.get("geometry", {})
-    gtype = geom.get("type")
-    coords = geom.get("coordinates", [])
-    rings = []
-    if gtype == "Polygon":
-        rings.extend(coords)
-    elif gtype == "MultiPolygon":
-        for poly in coords:
-            rings.extend(poly)
-    return rings
-
-
-def _validate_and_normalise(data: dict) -> dict:
-    """Ensure all rings are closed; return a FeatureCollection."""
+def _fetch_one(url: str, out_path: str, label: str) -> None:
+    resp = requests.get(url, headers=HEADERS, timeout=60)
+    print(f"URL: {url}")
+    print(f"  status: {resp.status_code}, bytes: {len(resp.content)}")
+    resp.raise_for_status()
+    data = resp.json()
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
-        raise ValueError("not a GeoJSON FeatureCollection")
-    clean_features = []
-    for feature in data.get("features", []):
-        rings = _rings_from_feature(feature)
-        clean_rings = []
-        for ring in rings:
-            ring = [list(c)[:2] for c in ring]
-            if ring and ring[0] != ring[-1]:
-                ring.append(list(ring[0]))
-            if len(ring) >= 4:
-                clean_rings.append(ring)
-        if clean_rings:
-            gtype = "MultiPolygon" if len(clean_rings) > 1 else "Polygon"
-            coords = clean_rings if gtype == "MultiPolygon" else [clean_rings[0]]
-            clean_features.append({
-                "type": "Feature",
-                "properties": feature.get("properties", {}),
-                "geometry": {"type": gtype, "coordinates": coords},
-            })
-    return {"type": "FeatureCollection", "features": clean_features}
+        raise ValueError(f"{label}: not a GeoJSON FeatureCollection")
+    feats = data.get("features", [])
+    points = sum(_count_points(f.get("geometry", {}).get("coordinates", [])) for f in feats)
+    print(f"  features: {len(feats)}, total points: {points}")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=2)
+    print(f"  saved: {out_path}")
 
 
-def download_geojson() -> str:
-    """Try each candidate URL, save the first successful one; else fallback."""
+def download_boundaries() -> None:
+    """Download all three Goa boundary files; fallback if primary fails."""
     os.makedirs(DATA_DIR, exist_ok=True)
 
+    primary_ok = True
     last_error: str | None = None
-    for url in CANDIDATES:
+    for local_name, remote_name in FILES.items():
+        url = PRIMARY + remote_name
+        out_path = os.path.join(DATA_DIR, local_name)
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=15)
-            resp.raise_for_status()
-            data = resp.json()
-            # DataMeet state files are FeatureCollections with one feature per state;
-            # keep only features whose name indicates Goa.
-            data = _validate_and_normalise(data)
-            goa_features = [
-                f for f in data["features"]
-                if "goa" in str(f.get("properties", {}).get("name", "")).lower()
-            ] or data["features"]
-            out = {"type": "FeatureCollection", "features": goa_features}
-            with open(GOA_GEOJSON, "w", encoding="utf-8") as fh:
-                json.dump(out, fh, ensure_ascii=False, indent=2)
-            print(f"Saved Goa GeoJSON to {GOA_GEOJSON} (from {url}); "
-                  f"{len(out['features'])} feature(s)")
-            return GOA_GEOJSON
+            _fetch_one(url, out_path, local_name)
         except Exception as exc:  # noqa: BLE001
+            primary_ok = False
             last_error = str(exc)
-            print(f"Failed {url}: {exc}", file=sys.stderr)
+            print(f"  FAILED {url}: {exc}", file=sys.stderr)
             time.sleep(1)
 
-    # Rebuild the fallback outline from real-border points, then copy to geojson.
-    _write_fallback()
-    import shutil
-    shutil.copyfile(GOA_FALLBACK, GOA_GEOJSON)
-    with open(GOA_GEOJSON, encoding="utf-8") as fh:
-        n_feat = len(json.load(fh).get("features", []))
-    n_pts = len(_border_ring()) - 1
-    print(
-        f"All downloads failed ({last_error}); rebuilt fallback ({n_pts} border points) "
-        f"and copied to {GOA_GEOJSON}; {n_feat} feature(s)"
-    )
-    return GOA_GEOJSON
+    if not primary_ok:
+        # Fallback: district-level state boundary only.
+        print("Primary download failed; trying fallback", file=sys.stderr)
+        try:
+            _fetch_one(FALLBACK, os.path.join(DATA_DIR, "goa_state.geojson"), "goa_state.geojson (fallback)")
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(
+                "Could not download real Goa boundary data. Tried datta07/INDIAN-SHAPEFILES "
+                f"({PRIMARY}*) and fallback {FALLBACK}. Last error: {last_error or exc}"
+            ) from exc
+
+    # Normalise taluka names if the taluka file exists.
+    taluka_path = os.path.join(DATA_DIR, "goa_talukas.geojson")
+    if os.path.exists(taluka_path):
+        _normalise_talukas(taluka_path)
 
 
 if __name__ == "__main__":
-    download_geojson()
+    download_boundaries()
