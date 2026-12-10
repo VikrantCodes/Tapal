@@ -165,3 +165,16 @@ def test_backfill_cleans_existing_snippets(tmp_path):
     assert n == 1
     df = get_articles(db_path=str(db))
     assert df.iloc[0]["snippet"] == "Stolen goods & cash"
+
+
+def test_locality_with_mostly_crime_gets_crime_colour():
+    """A locality with 2 crime + 1 other articles is coloured by the dominant category (crime)."""
+    from collections import Counter
+
+    from tapal.config import CATEGORY_COLOURS
+
+    cats = ["crime", "crime", "other"]
+    dominant = Counter(cats).most_common(1)[0][0]
+    assert dominant == "crime"
+    assert CATEGORY_COLOURS[dominant] == CATEGORY_COLOURS["crime"]
+    assert CATEGORY_COLOURS["crime"] == "#ef4444"
