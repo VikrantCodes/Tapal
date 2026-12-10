@@ -1,0 +1,10 @@
+services:
+  tapal:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./.cache:/app/.cache
+    environment:
+      - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY}
+      - CHAT_MODEL=${CHAT_MODEL:-nvidia_nim/meta/llama-3.1-70b-instruct}
