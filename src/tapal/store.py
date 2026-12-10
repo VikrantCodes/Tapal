@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from html import unescape
 from typing import Any
 
 import pandas as pd
+from bs4 import BeautifulSoup
 from difflib import SequenceMatcher
 
 from tapal.classify_rules import classify
@@ -73,6 +76,17 @@ def _parse_published(published: str | None) -> str | None:
         return published
 
 
+def clean_snippet(snippet: str | None) -> str | None:
+    """Strip HTML, unescape entities, collapse whitespace, cap at 300 chars."""
+    if snippet is None:
+        return None
+    text = BeautifulSoup(str(snippet), "html.parser").get_text(" ")
+    text = unescape(text).strip()
+    text = " ".join(text.split())
+    text = re.sub(r"\s+([.,!?;:])", r"\1", text)
+    return text[:300] if text else None
+
+
 def _near_duplicate_title(existing: list[str], title: str, ratio: float = TITLE_NEAR_DUP_RATIO) -> bool:
     for old in existing:
         if SequenceMatcher(None, old.lower(), title.lower()).ratio() >= ratio:
@@ -93,6 +107,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
             df[col] = None
     df["title"] = df["title"].astype(str).str.strip()
     df["link"] = df["link"].astype(str).str.strip()
+    df["snippet"] = df["snippet"].apply(clean_snippet)
     df["published"] = df["published"].apply(_parse_published)
     df = df[df["title"].ne("") & df["link"].ne("")]
     df = df.drop_duplicates(subset=["link"], keep="first")
@@ -259,7 +274,7 @@ def distinct(db_path: str = DB_PATH, column: str = "category") -> list[str]:
 
 
 def backfill_locations(db_path: str = DB_PATH) -> int:
-    """Keyword-locate and keyword-categorise articles ingested before those fills existed."""
+    """Backfill location/category and re-clean snippets for stored articles."""
     from tapal.classify_rules import classify
     from tapal.places import load_places, match_place, place_by_name
 
@@ -267,14 +282,18 @@ def backfill_locations(db_path: str = DB_PATH) -> int:
     conn = connect(db_path)
     try:
         rows = conn.execute(
-            "SELECT id, title, snippet, category FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = ''"
+            "SELECT id, title, snippet, category, locality FROM articles"
         ).fetchall()
         updated = 0
-        for rid, title, snippet, category in rows:
-            place_name = match_place(f"{title or ''} {snippet or ''}")
+        for rid, title, snippet, category, locality in rows:
             updates: list[str] = []
             params: list[Any] = []
-            if place_name:
+            cleaned = clean_snippet(snippet)
+            if cleaned is not None and cleaned != (snippet or ""):
+                updates.append("snippet = ?")
+                params.append(cleaned)
+            place_name = match_place(f"{title or ''} {snippet or ''}")
+            if place_name and (not locality or locality == "Goa-wide"):
                 p = place_by_name(place_name, places)
                 updates.extend(["locality = ?", "taluka = ?", "district = ?", "lat = ?", "lon = ?"])
                 params.extend([p["name"], p["taluka"], p["district"], p["lat"], p["lon"]])

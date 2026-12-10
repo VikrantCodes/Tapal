@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
-from tapal.store import backfill_locations, clean_and_store, filter_sql, get_articles
+from tapal.store import backfill_locations, clean_and_store, clean_snippet, filter_sql, get_articles
 
 
 ARTICLES = [
@@ -125,3 +125,43 @@ def test_backfill_location_and_category(tmp_path):
     zzz = df[df["title"].str.contains("Unrelated")]
     assert pd.isna(zzz.iloc[0]["locality"])
     assert pd.isna(zzz.iloc[0]["category"])
+
+
+def test_clean_snippet_strips_html():
+    assert clean_snippet('<img src="x.jpg">Hello <b>world</b> &amp; Goa') == "Hello world & Goa"
+    assert clean_snippet("<p>  Multiple   spaces  </p>") == "Multiple spaces"
+    assert clean_snippet("Already clean text") == "Already clean text"
+    assert clean_snippet(None) is None
+    assert clean_snippet("") is None
+    # cap at 300 chars
+    long_text = "x" * 500
+    assert len(clean_snippet(long_text)) == 300
+
+
+def test_clean_and_store_cleans_snippet(tmp_path):
+    db = tmp_path / "snip.db"
+    clean_and_store([{
+        "title": "Herald crime story",
+        "source": "Herald Goa",
+        "published": "2026-12-10 00:00:00",
+        "snippet": '<img src="photo.jpg"/><p>Man arrested for <b>theft</b> in <i>Panaji</i>.</p>',
+        "link": "https://heraldgoa.in/1",
+    }], db_path=str(db))
+    df = get_articles(db_path=str(db))
+    assert df.iloc[0]["snippet"] == "Man arrested for theft in Panaji."
+
+
+def test_backfill_cleans_existing_snippets(tmp_path):
+    db = tmp_path / "bf.db"
+    from tapal.store import connect
+    conn = connect(str(db))
+    conn.execute(
+        "INSERT INTO articles (title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, fetched_at) VALUES (?,?,?,?,?,?,NULL,NULL,NULL,NULL,NULL,NULL,NULL,?)",
+        ("Herald theft", "Herald Goa", "2026-12-10 00:00:00", '<div>Stolen <span>goods</span> &amp; cash</div>', "https://example.com/h1", None, "2026-12-10 00:00:00"),
+    )
+    conn.commit()
+    conn.close()
+    n = backfill_locations(db_path=str(db))
+    assert n == 1
+    df = get_articles(db_path=str(db))
+    assert df.iloc[0]["snippet"] == "Stolen goods & cash"
