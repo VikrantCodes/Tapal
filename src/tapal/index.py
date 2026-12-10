@@ -73,18 +73,25 @@ def add_articles(rows: list[dict]) -> None:
         return
     try:
         col = get_collection()
-        ids = [str(r["id"]) for r in rows]
-        docs = [(r.get("title") or "") + " " + (r.get("snippet") or "") for r in rows]
-        metas = [
-            {
-                "source": r.get("source") or "",
-                "link": r.get("link") or "",
-                "locality": r.get("locality") or "",
-                "title": r.get("title") or "",
-                "published": r.get("published") or "",
-            }
-            for r in rows
-        ]
+        ids = []
+        docs = []
+        metas = []
+        for r in rows:
+            rid = r.get("id")
+            if rid is None:
+                import hashlib
+                rid = hashlib.md5(str(r.get("link", "")).encode()).hexdigest()
+            ids.append(str(rid))
+            docs.append((r.get("title") or "") + " " + (r.get("snippet") or ""))
+            metas.append(
+                {
+                    "source": r.get("source") or "",
+                    "link": r.get("link") or "",
+                    "locality": r.get("locality") or "",
+                    "title": r.get("title") or "",
+                    "published": r.get("published") or "",
+                }
+            )
         embeddings = _embed(docs)
         try:
             if embeddings:
@@ -201,9 +208,14 @@ def rebuild(db_path: str | None = None) -> int:
         return 0
     col = get_collection()
     try:
-        col.delete()  # clear collection
+        all_ids = col.get().get("ids", [])
+        if all_ids:
+            col.delete(ids=all_ids)
     except Exception:  # noqa: BLE001
-        pass
+        try:
+            col.delete()
+        except Exception:  # noqa: BLE001
+            pass
     total = 0
     for i in range(0, len(rows), 100):
         batch = rows[i : i + 100]

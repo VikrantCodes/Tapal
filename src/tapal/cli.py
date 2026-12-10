@@ -67,10 +67,10 @@ def ask(q: str):
     typer.echo(f"route: {r}")
     if r in ("sql", "both"):
         try:
-            sql, path = sqlqa.generate_sql(q)
+            sql, params, path = sqlqa.generate_sql(q)
             typer.echo(f"path: {path}")
             typer.echo(sql)
-            columns, rows = sqlqa.run_sql(sql)
+            columns, rows = sqlqa.run_sql(sql, params)
             if rows:
                 for row in rows[:20]:
                     typer.echo(dict(zip(columns, row)))

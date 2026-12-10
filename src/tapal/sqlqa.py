@@ -232,7 +232,8 @@ def generate_sql(question: str, chat_completion=None) -> tuple[str, str]:
     templ = template_sql(question)
     if templ is not None:
         last_path = "template"
-        return templ
+        sql, params = templ
+        return sql, params, "template"
 
     last_path = "llm"
     if chat_completion is None:
@@ -274,4 +275,4 @@ def generate_sql(question: str, chat_completion=None) -> tuple[str, str]:
                 pass
             else:
                 raise ValueError(f"Generated SQL failed to execute: {exc2}")
-    return sql
+    return sql, (), "llm"
