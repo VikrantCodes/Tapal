@@ -16,7 +16,7 @@ BATCH_SIZE = int(os.getenv("BATCH_SIZE", "10"))
 TOP_K = int(os.getenv("TOP_K", "5"))
 
 # --- Paths -----------------------------------------------------------------
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 GOA_GEOJSON = os.path.join(DATA_DIR, "goa.geojson")
 GOA_FALLBACK = os.path.join(DATA_DIR, "goa_fallback.json")
