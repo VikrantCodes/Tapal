@@ -36,8 +36,8 @@ def scrape(limit: int = 10):
 @app.command()
 def index():
     """Rebuild the Chroma vector collection from SQLite."""
-    n = tapal_index.rebuild()
-    typer.echo(f"indexed {n} articles")
+    indexed, count = tapal_index.rebuild()
+    typer.echo(f"indexed {indexed} documents; collection count {count}")
 
 
 @app.command()
@@ -84,9 +84,21 @@ def ask(q: str):
     if r in ("rag", "both"):
         try:
             results = index.search(q)
-            for res in results[:5]:
-                m = res["metadata"]
-                typer.echo(f"- {m.get('locality') or 'Goa-wide'} | {m.get('source')}: {res['document'][:300]}")
+            if not results:
+                typer.echo("no relevant articles")
+            else:
+                fallback = any(res.get("_fallback") for res in results)
+                if fallback:
+                    typer.echo("Chroma unavailable/empty — using keyword fallback on title + snippet:")
+                for res in results[:5]:
+                    m = res["metadata"]
+                    dist = res.get("distance")
+                    dist_str = f"{dist:.4f}" if dist is not None else "fallback"
+                    typer.echo(
+                        f"{m.get('title') or ''} | {m.get('locality') or 'Goa-wide'} | "
+                        f"{m.get('source') or ''} | {m.get('published') or ''} | "
+                        f"{m.get('link') or ''} | {dist_str}"
+                    )
         except Exception as exc:  # noqa: BLE001
             typer.echo(f"RAG path failed: {exc}")
 

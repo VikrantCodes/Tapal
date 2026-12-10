@@ -6,14 +6,34 @@ every call is wrapped in try/except.
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 from typing import Any
 
 import chromadb
 
-from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE
+from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE, RAG_MAX_DISTANCE
+
+logger = logging.getLogger("tapal.index")
 
 _collection = None
+
+_STOPWORDS = {
+    "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "do", "does", "did", "will", "would", "could",
+    "should", "may", "might", "can", "in", "on", "at", "to", "for", "of",
+    "and", "or", "but", "if", "then", "else", "when", "where", "why", "how",
+    "what", "which", "who", "whom", "this", "that", "these", "those",
+    "i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us",
+    "them", "my", "your", "his", "her", "its", "our", "their",
+    "news", "goa", "about", "tell", "me", "show", "list",
+}
+
+
+def _reset_collection() -> None:
+    global _collection
+    _collection = None
 
 
 def get_collection():
@@ -47,11 +67,6 @@ def _embed(texts: list[str]) -> list[list[float]] | None:
         return None
 
 
-import logging
-
-logger = logging.getLogger("tapal.index")
-
-
 def add_articles(rows: list[dict]) -> None:
     """Upsert articles (id dedup). Never raises."""
     if not rows:
@@ -65,6 +80,8 @@ def add_articles(rows: list[dict]) -> None:
                 "source": r.get("source") or "",
                 "link": r.get("link") or "",
                 "locality": r.get("locality") or "",
+                "title": r.get("title") or "",
+                "published": r.get("published") or "",
             }
             for r in rows
         ]
@@ -75,7 +92,6 @@ def add_articles(rows: list[dict]) -> None:
             else:
                 col.upsert(ids=ids, documents=docs, metadatas=metas)
         except Exception:  # noqa: BLE001
-            # last-resort: delete then add
             try:
                 col.delete(ids=ids)
             except Exception:  # noqa: BLE001
@@ -85,25 +101,87 @@ def add_articles(rows: list[dict]) -> None:
         logger.warning("Chroma add_articles failed: %s", exc)
 
 
+def _keyword_fallback(query: str, top_k: int) -> list[dict]:
+    """SQLite LIKE search over title+snippet when Chroma is empty/failed."""
+    from tapal.sqlqa import run_sql
+
+    words = [w for w in re.findall(r"[a-zA-Z0-9]+", query.lower()) if w not in _STOPWORDS]
+    if not words:
+        return []
+    clauses = []
+    params: list[Any] = []
+    for w in words:
+        clauses.append("(title LIKE ? OR snippet LIKE ?)")
+        params.extend([f"%{w}%", f"%{w}%"])
+    sql = ("SELECT id, title, snippet, source, link, locality, published FROM articles WHERE "
+           + " OR ".join(clauses) + " ORDER BY published DESC LIMIT ?")
+    params.append(top_k)
+    try:
+        from tapal.sqlqa import run_sql
+        columns, rows = run_sql(sql, tuple(params))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Keyword fallback failed: %s", exc)
+        return []
+    out: list[dict] = []
+    for row in rows:
+        out.append({
+            "id": str(row[0]),
+            "document": (row[1] or "") + " " + (row[2] or ""),
+            "metadata": {
+                "source": row[3] or "",
+                "link": row[4] or "",
+                "locality": row[5] or "",
+                "title": row[1] or "",
+                "published": row[6] or "",
+            },
+            "distance": None,
+            "_fallback": True,
+        })
+    return out
+
+
 def search(query: str, top_k: int = 5) -> list[dict]:
-    col = get_collection()
+    """Semantic search with distance threshold, keyword fallback if needed."""
+    top_k = max(1, min(top_k, 20))
+    try:
+        col = get_collection()
+        count = col.count()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Chroma collection unreadable: %s", exc)
+        return _keyword_fallback(query, top_k)
+
+    if count == 0:
+        return _keyword_fallback(query, top_k)
+
     embeddings = _embed([query]) if EMBED_PROVIDER == "ollama" else None
     try:
         if embeddings:
-            res = col.query(query_embeddings=embeddings, n_results=max(1, min(top_k, 20)))
+            res = col.query(query_embeddings=embeddings, n_results=top_k)
         else:
-            res = col.query(query_texts=[query], n_results=max(1, min(top_k, 20)))
+            res = col.query(query_texts=[query], n_results=top_k)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Chroma search failed: %s", exc)
-        return []
+        logger.warning("Chroma query failed: %s", exc)
+        return _keyword_fallback(query, top_k)
+
     out: list[dict] = []
     ids = res.get("ids", [[]])[0]
     docs = res.get("documents", [[]])[0]
     metas = res.get("metadatas", [[]])[0]
     dists = res.get("distances", [[]])[0]
     for i in range(len(ids)):
-        out.append({"id": ids[i], "document": docs[i], "metadata": metas[i], "distance": dists[i]})
-    return out
+        dist = dists[i]
+        if dist is not None and dist > RAG_MAX_DISTANCE:
+            continue
+        out.append({
+            "id": ids[i],
+            "document": docs[i],
+            "metadata": metas[i],
+            "distance": dist,
+        })
+    if out:
+        return out
+    # everything above threshold -> fallback
+    return _keyword_fallback(query, top_k)
 
 
 def rebuild(db_path: str | None = None) -> int:
@@ -115,7 +193,7 @@ def rebuild(db_path: str | None = None) -> int:
     conn = connect(db_path)
     try:
         rows = conn.execute(
-            "SELECT id, title, snippet, source, link, locality FROM articles"
+            "SELECT id, title, snippet, source, link, locality, published FROM articles"
         ).fetchall()
     finally:
         conn.close()
@@ -138,9 +216,14 @@ def rebuild(db_path: str | None = None) -> int:
                     "source": r[3] or "",
                     "link": r[4] or "",
                     "locality": r[5] or "",
+                    "published": r[6] or "",
                 }
                 for r in batch
             ]
         )
         total += len(batch)
-    return total
+    try:
+        final_count = col.count()
+    except Exception:  # noqa: BLE001
+        final_count = total
+    return total, final_count
