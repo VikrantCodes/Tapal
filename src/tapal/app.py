@@ -121,11 +121,25 @@ def main() -> None:
     place_lat = {l: place_by_name(l, places)["lat"] for l in pin_locs}
     place_lon = {l: place_by_name(l, places)["lon"] for l in pin_locs}
 
+    # Taluka-level aggregates for taluka polygons + optional highlight.
+    taluka_df = df[df["taluka"].notna()]
+    taluka_counts: dict[str, int] = {}
+    taluka_colour: dict[str, str] = {}
+    if not taluka_df.empty:
+        for tk, g in taluka_df.groupby("taluka"):
+            cats = [c for c in g["category"].dropna() if c in CATEGORY_COLOURS]
+            dominant = Counter(cats).most_common(1)[0][0] if cats else "other"
+            taluka_counts[tk] = len(g)
+            taluka_colour[tk] = CATEGORY_COLOURS.get(dominant, "#000000")
+    highlighted_taluka = st.session_state.taluka[0] if st.session_state.taluka else None
+
     map_col, panel_col = st.columns([3, 2], vertical_alignment="top")
     with map_col:
         st.subheader("Goa map")
         if pin_locs:
-            fig = goa_map_figure(place_counts, place_colour, place_hover, place_lat, place_lon)
+            fig = goa_map_figure(taluka_counts, taluka_colour,
+                                 place_counts, place_colour, place_hover,
+                                 place_lat, place_lon, highlighted_taluka)
         else:
             fig = empty_figure()
         event = st.plotly_chart(fig, on_select="rerun", key="goamap", selection_mode="points")
