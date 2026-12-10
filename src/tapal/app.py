@@ -79,7 +79,7 @@ def main() -> None:
         st.session_state.selected_locality = qp.get("locality")
     places = load_places()
 
-    st.title("Tapal (\u0924\u091a\u092a\u094d\u092a\u0932) - Goa's news, dispatched on a map")
+    st.title("Tapal (टपाल) - Goa's news, dispatched on a map")
     st.caption(DISCLAIMER)
 
     with st.sidebar:
