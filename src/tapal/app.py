@@ -6,13 +6,14 @@ from collections import Counter
 
 import streamlit as st
 
-from tapal.config import CATEGORIES, SENTIMENTS, CATEGORY_COLOURS
+from tapal.config import CATEGORIES, SENTIMENTS, CATEGORY_COLOURS, DEMO_MODE, OLLAMA_API_BASE
 from tapal.store import get_articles, distinct
 from tapal.places import load_places, place_by_name
 from tapal.mapview import goa_map_figure, empty_figure
 from tapal.scrapers import run_all
 from tapal.enrich import enrich
 from tapal import sqlqa, router, index
+from tapal.llm import ollama_reachable
 
 DISCLAIMER = ("Summaries are AI generated and may be inaccurate. "
               "Always check the source link before acting on any news.")
@@ -81,6 +82,8 @@ def main() -> None:
 
     st.title("Tapal (टपाल) - Goa's news, dispatched on a map")
     st.caption(DISCLAIMER)
+    if DEMO_MODE:
+        st.info("Demo mode — synthetic sample data, scraping disabled, LLM may be unavailable.")
 
     with st.sidebar:
         st.header("Filters")
@@ -98,8 +101,11 @@ def main() -> None:
         st.session_state.time_range = dict(TIME_OPTIONS)[st.session_state.time_range_label]
         st.text_input("Search", key="search")
         st.divider()
-        if st.button("Scrape latest", type="primary", use_container_width=True):
+        scrape_disabled = DEMO_MODE
+        if st.button("Scrape latest", type="primary", use_container_width=True, disabled=scrape_disabled):
             _run_scrape()
+        if scrape_disabled:
+            st.caption("Scrape latest is disabled in demo mode.")
 
     # Map the labels back to values
     time_range = st.session_state.time_range
@@ -192,6 +198,8 @@ def main() -> None:
 
     st.divider()
     st.header("Ask")
+    if not ollama_reachable():
+        st.warning("No LLM reachable (Ollama at " + OLLAMA_API_BASE + "). Ask uses keyword routing only; SQL generation needs an LLM.")
     q = st.text_input("Ask a question about Goa news", key="ask_q")
     if q:
         r = router.route(q)

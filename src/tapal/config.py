@@ -33,6 +33,9 @@ GOA_DISTRICTS = os.path.join(DATA_DIR, "goa_districts.geojson")
 GOA_TALUKAS = os.path.join(DATA_DIR, "goa_talukas.geojson")
 PLACES_PATH = os.path.join(DATA_DIR, "places.json")
 DB_PATH = os.getenv("DB_PATH", os.path.join(BASE_DIR, ".cache", "tapal.db"))
+DEMO_MODE = os.getenv("DEMO_MODE") == "1"
+DEMO_DB = os.getenv("DEMO_DB", os.path.join(BASE_DIR, ".cache", "demo.db"))
+DEMO_SAMPLE = os.path.join(DATA_DIR, "sample_articles.csv")
 CHROMA_DIR = os.getenv("CHROMA_DIR", os.path.join(BASE_DIR, ".cache", "chroma"))
 
 # --- Categories ------------------------------------------------------------

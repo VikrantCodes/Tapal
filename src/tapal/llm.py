@@ -22,6 +22,8 @@ from tapal.config import (
     ROUTER_MODEL,
 )
 
+import requests
+
 logger = logging.getLogger("tapal.llm")
 
 litellm.drop_params = True
@@ -121,3 +123,12 @@ def chat_completion(
 def chat_json(messages: list[dict], role: str = "enrich", **kwargs) -> str:
     """Convenience: JSON-mode completion."""
     return chat_completion(messages, role=role, json_mode=True, **kwargs)
+
+
+def ollama_reachable(timeout: float = 2.0) -> bool:
+    """True if the Ollama server is reachable (GET /api/tags)."""
+    try:
+        r = requests.get(f"{OLLAMA_API_BASE.rstrip('/')}/api/tags", timeout=timeout)
+        return r.status_code == 200
+    except Exception:  # noqa: BLE001
+        return False

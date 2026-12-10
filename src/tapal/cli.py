@@ -1,11 +1,16 @@
-"""Tapal CLI: scrape, enrich, ask, brief."""
+"""Tapal CLI: scrape, enrich, ask, brief, demo, index."""
 
 from __future__ import annotations
 
+import csv
+import os
+import subprocess
+
 import typer
 
+from tapal.config import DEMO_DB, DEMO_MODE, DEMO_SAMPLE
 from tapal.scrapers import run_all
-from tapal.store import clean_and_store
+from tapal.store import clean_and_store, connect
 from tapal.enrich import enrich as run_enrich
 from tapal import index as tapal_index
 
@@ -50,7 +55,10 @@ def enrich():
 def ask(q: str):
     """Ask a question about Goa news (SQL / RAG / both)."""
     from tapal import router, sqlqa, index
+    from tapal.llm import ollama_reachable
 
+    if not ollama_reachable():
+        typer.echo("Notice: no LLM reachable — Ask uses keyword routing only; SQL generation needs an LLM.")
     r = router.route(q)
     typer.echo(f"route: {r}")
     if r in ("sql", "both"):
@@ -79,4 +87,30 @@ def ask(q: str):
 def brief(lang: str = "en"):
     """Print a briefing grouped by category (en|hi|mr)."""
     from tapal.brief import brief as _brief
+    from tapal.llm import ollama_reachable
+    if lang != "en" and not ollama_reachable():
+        typer.echo("Notice: no LLM reachable — briefing shown in English only.")
     typer.echo(_brief(lang))
+
+
+@app.command()
+def demo():
+    """Load the synthetic sample into .cache/demo.db and start the dashboard on it (demo mode, no LLM/scraping)."""
+    os.environ["DEMO_MODE"] = "1"
+    os.environ["DB_PATH"] = DEMO_DB
+    os.environ["CHROMA_DIR"] = os.path.join(os.path.dirname(DEMO_DB), "chroma_demo")
+    if not os.path.exists(DEMO_SAMPLE):
+        typer.echo(f"Sample file not found: {DEMO_SAMPLE}")
+        raise typer.Exit(1)
+    rows = []
+    with open(DEMO_SAMPLE, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            rows.append(r)
+    inserted = clean_and_store(rows)
+    typer.echo(f"Loaded {len(inserted)} demo articles into {DEMO_DB}")
+    typer.echo("Starting dashboard in demo mode on http://localhost:8501 (Ctrl-C to stop)...")
+    env = dict(os.environ)
+    env["DEMO_MODE"] = "1"
+    env["DB_PATH"] = DEMO_DB
+    subprocess.run([sys.executable, "-m", "streamlit", "run", "src/tapal/app.py",
+                    "--server.port=8501", "--server.headless=true"], env=env)
