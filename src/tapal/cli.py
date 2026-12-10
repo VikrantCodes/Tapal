@@ -20,6 +20,14 @@ def scrape(limit: int = 10):
 
 
 @app.command()
+def backfill():
+    """Backfill locations and categories for stored articles using keyword rules."""
+    from tapal.store import backfill_locations
+    n = backfill_locations()
+    typer.echo(f"backfilled location/category for {n} articles")
+
+
+@app.command()
 def enrich():
     """Tag stored articles with category, locality, sentiment, summary via LiteLLM/NIM."""
     n = run_enrich()

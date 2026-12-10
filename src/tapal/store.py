@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 from difflib import SequenceMatcher
 
+from tapal.classify_rules import classify
 from tapal.config import DB_PATH
 from tapal.places import load_places, match_place, place_by_name
 
@@ -111,6 +112,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
                 continue
             seen_links.add(link)
             seen_titles.append(title)
+            category = row.get("category") or classify(title, row.get("snippet") or "")
             text = f"{title} {row.get('snippet') or ''}"
             place_name = match_place(text)
             if place_name:
@@ -131,7 +133,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
                     "published": row.get("published"),
                     "snippet": row.get("snippet"),
                     "link": link,
-                    "category": row.get("category"),
+                    "category": category,
                     **location,
                     "sentiment": row.get("sentiment"),
                     "summary": row.get("summary"),
@@ -257,21 +259,32 @@ def distinct(db_path: str = DB_PATH, column: str = "category") -> list[str]:
 
 
 def backfill_locations(db_path: str = DB_PATH) -> int:
-    """Keyword-locate articles that were ingested before location filling existed."""
+    """Keyword-locate and keyword-categorise articles ingested before those fills existed."""
+    from tapal.classify_rules import classify
     from tapal.places import load_places, match_place, place_by_name
 
     places = load_places()
     conn = connect(db_path)
     try:
-        rows = conn.execute("SELECT id, title, snippet FROM articles WHERE locality IS NULL OR locality = 'Goa-wide'").fetchall()
+        rows = conn.execute(
+            "SELECT id, title, snippet, category FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = ''"
+        ).fetchall()
         updated = 0
-        for rid, title, snippet in rows:
+        for rid, title, snippet, category in rows:
             place_name = match_place(f"{title or ''} {snippet or ''}")
+            updates: list[str] = []
+            params: list[Any] = []
             if place_name:
                 p = place_by_name(place_name, places)
+                updates.extend(["locality = ?", "taluka = ?", "district = ?", "lat = ?", "lon = ?"])
+                params.extend([p["name"], p["taluka"], p["district"], p["lat"], p["lon"]])
+            if (not category or category == "") and classify(title, snippet) != "other":
+                updates.append("category = ?")
+                params.append(classify(title, snippet))
+            if updates:
                 conn.execute(
-                    "UPDATE articles SET locality = ?, taluka = ?, district = ?, lat = ?, lon = ? WHERE id = ?",
-                    (p["name"], p["taluka"], p["district"], p["lat"], p["lon"], rid),
+                    f"UPDATE articles SET {', '.join(updates)} WHERE id = ?",
+                    (*params, rid),
                 )
                 updated += 1
         conn.commit()

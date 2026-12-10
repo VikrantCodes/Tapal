@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from tapal.store import clean_and_store, filter_sql, get_articles
+import pandas as pd
+from tapal.store import backfill_locations, clean_and_store, filter_sql, get_articles
 
 
 ARTICLES = [
@@ -83,3 +84,44 @@ def test_get_articles_filters(tmp_path):
     assert df.iloc[0]["locality"] == "Panaji"
     df2 = get_articles(db_path=str(db), time_range="24h")
     assert len(df2) >= 1
+
+
+def test_clean_and_store_category_from_rules(tmp_path):
+    db = tmp_path / "rules.db"
+    clean_and_store([{
+        "title": "Police arrest murder suspect",
+        "source": "Herald Goa",
+        "published": "2026-12-10 00:00:00",
+        "snippet": "",
+        "link": "https://example.com/crime",
+    }], db_path=str(db))
+    df = get_articles(db_path=str(db))
+    assert df.iloc[0]["category"] == "crime"
+
+
+def test_backfill_location_and_category(tmp_path):
+    db = tmp_path / "backfill.db"
+    from tapal.store import connect
+    conn = connect(str(db))
+    conn.executemany(
+        "INSERT INTO articles (title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, fetched_at) VALUES (?,?,?,?,?,?,NULL,NULL,NULL,NULL,NULL,NULL,NULL,?)",
+        [
+            ("Water shutdown in Panaji", "goa.gov.in", "2026-12-10 00:00:00", "Power outage", "https://example.com/water", None, "2026-12-10 00:00:00"),
+            ("Beach shack opens at Calangute", "TOI Goa", "2026-12-10 00:00:00", "", "https://example.com/beach", None, "2026-12-10 00:00:00"),
+            ("Unrelated story", "X", "2026-12-10 00:00:00", "zzz", "https://example.com/zzz", None, "2026-12-10 00:00:00"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+    n = backfill_locations(db_path=str(db))
+    assert n == 2
+    df = get_articles(db_path=str(db))
+    panaji = df[df["title"].str.contains("Water")]
+    assert panaji.iloc[0]["locality"] == "Panaji"
+    assert panaji.iloc[0]["category"] == "civic"
+    beach = df[df["title"].str.contains("Beach")]
+    assert beach.iloc[0]["locality"] == "Calangute"
+    assert beach.iloc[0]["category"] == "tourism"
+    zzz = df[df["title"].str.contains("Unrelated")]
+    assert pd.isna(zzz.iloc[0]["locality"])
+    assert pd.isna(zzz.iloc[0]["category"])
