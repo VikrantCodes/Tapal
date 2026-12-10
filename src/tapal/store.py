@@ -10,6 +10,7 @@ import pandas as pd
 from difflib import SequenceMatcher
 
 from tapal.config import DB_PATH
+from tapal.places import load_places, match_place, place_by_name
 
 TITLE_NEAR_DUP_RATIO = 0.92
 
@@ -110,6 +111,19 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
                 continue
             seen_links.add(link)
             seen_titles.append(title)
+            text = f"{title} {row.get('snippet') or ''}"
+            place_name = match_place(text)
+            if place_name:
+                p = place_by_name(place_name)
+                location = {
+                    "locality": p["name"],
+                    "taluka": p["taluka"],
+                    "district": p["district"],
+                    "lat": p["lat"],
+                    "lon": p["lon"],
+                }
+            else:
+                location = {"locality": "Goa-wide", "taluka": None, "district": None, "lat": None, "lon": None}
             new_rows.append(
                 {
                     "title": title,
@@ -118,11 +132,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> i
                     "snippet": row.get("snippet"),
                     "link": link,
                     "category": row.get("category"),
-                    "locality": row.get("locality"),
-                    "taluka": row.get("taluka"),
-                    "district": row.get("district"),
-                    "lat": row.get("lat"),
-                    "lon": row.get("lon"),
+                    **location,
                     "sentiment": row.get("sentiment"),
                     "summary": row.get("summary"),
                     "fetched_at": now,
