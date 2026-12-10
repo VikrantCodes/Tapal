@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import Any
 
-from tapal.config import DB_PATH
+from tapal.config import db_path as config_db_path
 
 COLUMNS = ("id", "title", "source", "published", "snippet", "link", "category", "locality",
            "taluka", "district", "lat", "lon", "sentiment", "summary", "fetched_at")
@@ -34,14 +34,16 @@ def is_select_only(sql: str) -> bool:
     return BANNED.search(cleaned) is None
 
 
-def connect_readonly(db_path: str = DB_PATH) -> sqlite3.Connection:
+def connect_readonly(db_path: str | None = None) -> sqlite3.Connection:
     import os
+    db_path = db_path or config_db_path()
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
     uri = f"file:{os.path.abspath(db_path)}?mode=ro"
     return sqlite3.connect(uri, uri=True)
 
 
-def run_sql(sql: str, params: tuple[Any, ...] = (), db_path: str = DB_PATH) -> tuple[list[str], list[tuple]]:
+def run_sql(sql: str, params: tuple[Any, ...] = (), db_path: str | None = None
+            ) -> tuple[list[str], list[tuple]]:
     """Execute a parameterised SELECT-only query; returns (columns, rows)."""
     if not is_select_only(sql):
         raise ValueError("Only a single read-only SELECT statement is allowed")

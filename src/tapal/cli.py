@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import csv
 import os
+import shutil
 import subprocess
 import sys
 
 import requests
 import typer
 
-from tapal.config import DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE
+from tapal.config import DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE, db_path, chroma_dir
 from tapal.scrapers import run_all
 from tapal.store import clean_and_store, connect
 from tapal.enrich import enrich as run_enrich
@@ -153,3 +154,48 @@ def check_models():
         typer.echo("All models OK.")
     else:
         raise typer.Exit(1)
+
+
+@app.command()
+def reset(yes: bool = False):
+    """Delete .cache/tapal.db and .cache/chroma. Pass --yes to confirm."""
+    if not yes:
+        typer.echo("Refusing: pass --yes to confirm deletion.")
+        raise typer.Exit(1)
+    removed = []
+    for p in (db_path(), chroma_dir()):
+        if os.path.exists(p):
+            if os.path.isdir(p):
+                shutil.rmtree(p)
+            else:
+                os.remove(p)
+            removed.append(p)
+    typer.echo(f"reset: removed {len(removed)} path(s): {', '.join(removed) or 'none'}")
+
+
+@app.command()
+def doctor():
+    """Print database and index health summary."""
+    from tapal import index as tapal_index
+    from tapal.llm import ollama_reachable
+    from tapal.store import get_articles
+
+    df = get_articles()
+    total = len(df)
+    with_cat = int(df["category"].notna().sum()) if total else 0
+    with_sum = int(df["summary"].notna().sum()) if total else 0
+    fixture_like = bool(df["title"].astype(str).str.contains("New farmer scheme", case=False, na=False).any())
+    try:
+        col = tapal_index.get_collection()
+        chroma_count = col.count()
+    except Exception as exc:  # noqa: BLE001
+        chroma_count = f"error: {exc}"
+    reachable = ollama_reachable()
+    typer.echo(f"DB: {db_path()}")
+    typer.echo(f"articles: {total}")
+    typer.echo(f"with category: {with_cat}")
+    typer.echo(f"with summary: {with_sum}")
+    typer.echo(f"Chroma: {chroma_dir()}")
+    typer.echo(f"chroma count: {chroma_count}")
+    typer.echo(f"fixture-like row present: {fixture_like}")
+    typer.echo(f"Ollama reachable: {reachable}")

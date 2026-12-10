@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from difflib import SequenceMatcher
 
 from tapal.classify_rules import classify
-from tapal.config import DB_PATH
+from tapal.config import db_path as config_db_path
 from tapal.places import load_places, match_place, place_by_name
 
 TITLE_NEAR_DUP_RATIO = 0.92
@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS articles (
 """
 
 
-def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
+def connect(db_path: str | None = None) -> sqlite3.Connection:
+    db_path = db_path or config_db_path()
     os_makedirs(db_path)
     conn = sqlite3.connect(db_path)
     conn.execute(CREATE_SQL)
@@ -94,11 +95,12 @@ def _near_duplicate_title(existing: list[str], title: str, ratio: float = TITLE_
     return False
 
 
-def clean_and_store(articles: list[dict[str, Any]], db_path: str = DB_PATH) -> int:
+def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) -> int:
     """Clean, dedupe (by link and near-identical title), insert new articles.
 
     Returns the number of newly inserted rows.
     """
+    db_path = db_path or config_db_path()
     if not articles:
         return 0
     df = pd.DataFrame(articles)
@@ -228,7 +230,6 @@ def filter_sql(
 
 
 def get_articles(
-    db_path: str = DB_PATH,
     category: list[str] | None = None,
     district: list[str] | None = None,
     taluka: list[str] | None = None,
@@ -237,6 +238,7 @@ def get_articles(
     time_range: str | None = None,
     search: str | None = None,
     order_by: str = "published DESC",
+    db_path: str | None = None,
 ) -> pd.DataFrame:
     where, params = filter_sql(category, district, taluka, locality, sentiment, time_range, search)
     sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary FROM articles {where} ORDER BY {order_by}"
@@ -248,7 +250,8 @@ def get_articles(
     return df
 
 
-def locality_counts(db_path: str = DB_PATH) -> pd.DataFrame:
+def locality_counts(db_path: str | None = None) -> pd.DataFrame:
+    db_path = db_path or config_db_path()
     conn = connect(db_path)
     try:
         df = pd.read_sql_query(
@@ -264,7 +267,8 @@ def locality_counts(db_path: str = DB_PATH) -> pd.DataFrame:
     return df
 
 
-def distinct(db_path: str = DB_PATH, column: str = "category") -> list[str]:
+def distinct(db_path: str | None = None, column: str = "category") -> list[str]:
+    db_path = db_path or config_db_path()
     conn = connect(db_path)
     try:
         rows = conn.execute(f"SELECT DISTINCT {column} FROM articles WHERE {column} IS NOT NULL").fetchall()
@@ -273,8 +277,9 @@ def distinct(db_path: str = DB_PATH, column: str = "category") -> list[str]:
     return [r[0] for r in rows]
 
 
-def backfill_locations(db_path: str = DB_PATH) -> int:
+def backfill_locations(db_path: str | None = None) -> int:
     """Backfill location/category and re-clean snippets for stored articles."""
+    db_path = db_path or config_db_path()
     from tapal.classify_rules import classify
     from tapal.places import load_places, match_place, place_by_name
 

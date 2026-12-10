@@ -180,10 +180,10 @@ def enrich_rows(batch_rows: list[dict]) -> list[dict[str, Any]]:
 
 def enrich(db_path: str | None = None) -> int:
     """Enrich articles missing category/sentiment/summary; persist to SQLite and index."""
-    from tapal.config import DB_PATH as _DB
+    from tapal.config import db_path as _db_path
     from tapal.store import connect, get_articles
 
-    db_path = db_path or _DB
+    db_path = db_path or _db_path()
     conn = connect(db_path)
     try:
         rows = conn.execute(

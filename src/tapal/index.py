@@ -11,7 +11,7 @@ from typing import Any
 
 import chromadb
 
-from tapal.config import CHROMA_DIR, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE
+from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE
 
 _collection = None
 
@@ -19,8 +19,9 @@ _collection = None
 def get_collection():
     global _collection
     if _collection is None:
-        os.makedirs(CHROMA_DIR, exist_ok=True)
-        client = chromadb.PersistentClient(path=CHROMA_DIR)
+        chroma_dir = config_chroma_dir()
+        os.makedirs(chroma_dir, exist_ok=True)
+        client = chromadb.PersistentClient(path=chroma_dir)
         _collection = client.get_or_create_collection("articles")
     return _collection
 
@@ -107,10 +108,10 @@ def search(query: str, top_k: int = 5) -> list[dict]:
 
 def rebuild(db_path: str | None = None) -> int:
     """Rebuild the Chroma collection from SQLite. Returns number indexed."""
-    from tapal.config import DB_PATH
+    from tapal.config import db_path as config_db_path
     from tapal.store import connect
 
-    db_path = db_path or DB_PATH
+    db_path = db_path or config_db_path()
     conn = connect(db_path)
     try:
         rows = conn.execute(
