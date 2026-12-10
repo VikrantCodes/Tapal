@@ -5,14 +5,17 @@ from __future__ import annotations
 import csv
 import os
 import subprocess
+import sys
 
+import requests
 import typer
 
-from tapal.config import DEMO_DB, DEMO_MODE, DEMO_SAMPLE
+from tapal.config import DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE
 from tapal.scrapers import run_all
 from tapal.store import clean_and_store, connect
 from tapal.enrich import enrich as run_enrich
 from tapal import index as tapal_index
+from tapal.llm import ollama_reachable, chat_completion
 
 app = typer.Typer(help="Tapal - Goa's news, dispatched on a map")
 
@@ -114,3 +117,39 @@ def demo():
     env["DB_PATH"] = DEMO_DB
     subprocess.run([sys.executable, "-m", "streamlit", "run", "src/tapal/app.py",
                     "--server.port=8501", "--server.headless=true"], env=env)
+
+
+@app.command(name="check-models")
+def check_models():
+    """Check Ollama is reachable, the model tag exists, and each role can get a JSON answer."""
+    ok = True
+    if not ollama_reachable():
+        typer.echo("FAIL: Ollama not reachable at " + OLLAMA_API_BASE + " (hint: run `ollama serve`)")
+        ok = False
+        raise typer.Exit(1)
+    typer.echo("OK: Ollama reachable at " + OLLAMA_API_BASE)
+    try:
+        tags = requests.get(OLLAMA_API_BASE.rstrip("/") + "/api/tags", timeout=10).json().get("models", [])
+    except Exception as exc:  # noqa: BLE001
+        typer.echo(f"FAIL: could not list Ollama models: {exc}")
+        raise typer.Exit(1)
+    names = [m.get("name", "") for m in tags]
+    for model in (ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL):
+        tag = model.split("/", 1)[1] if "/" in model else model
+        if tag not in names:
+            typer.echo(f"FAIL: model tag '{tag}' not found (hint: `ollama pull {tag}`)")
+            ok = False
+    if not ok:
+        raise typer.Exit(1)
+    test_msg = [{"role": "user", "content": 'Return only JSON: {"ok": true}'}]
+    for role, model in (("enrich", ENRICH_MODEL), ("router", ROUTER_MODEL), ("answer", ANSWER_MODEL)):
+        try:
+            text = chat_completion(test_msg, role=role, json_mode=True, max_tokens=60)
+            typer.echo(f"OK: {role} ({model}) -> {text[:60]}")
+        except Exception as exc:  # noqa: BLE001
+            typer.echo(f"FAIL: {role} ({model}) -> {exc}")
+            ok = False
+    if ok:
+        typer.echo("All models OK.")
+    else:
+        raise typer.Exit(1)
