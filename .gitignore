@@ -1,0 +1,12 @@
+.env
+.cache/
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints
+.DS_Streamlit
+pytest_cache/
+.coverage
+*.log

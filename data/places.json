@@ -1,0 +1,29 @@
+{
+  "places": [
+    {"name": "Panaji", "aliases": ["panjim", "nova goa"], "taluka": "Tiswadi", "district": "North Goa", "lat": 15.4909, "lon": 73.8278},
+    {"name": "Margao", "aliases": ["madgao"], "taluka": "Salcete", "district": "South Goa", "lat": 15.2753, "lon": 73.9651},
+    {"name": "Vasco da Gama", "aliases": ["vasco"], "taluka": "Mormugao", "district": "South Goa", "lat": 15.3990, "lon": 73.8073},
+    {"name": "Mapusa", "aliases": [], "taluka": "Bardez", "district": "North Goa", "lat": 15.5957, "lon": 73.8163},
+    {"name": "Ponda", "aliases": ["fonda"], "taluka": "Ponda", "district": "North Goa", "lat": 15.3994, "lon": 74.0106},
+    {"name": "Porvorim", "aliases": [], "taluka": "Bardez", "district": "North Goa", "lat": 15.5253, "lon": 73.8427},
+    {"name": "Sanquelim", "aliases": ["sancalem"], "taluka": "Bicholim", "district": "North Goa", "lat": 15.5833, "lon": 73.9833},
+    {"name": "Valpoi", "aliases": [], "taluka": "Sattari", "district": "North Goa", "lat": 15.5250, "lon": 74.1333},
+    {"name": "Canacona", "aliases": [], "taluka": "Canacona", "district": "South Goa", "lat": 15.0189, "lon": 74.0207},
+    {"name": "Quepem", "aliases": [], "taluka": "Quepem", "district": "South Goa", "lat": 15.2088, "lon": 74.0645},
+    {"name": "Curchorem", "aliases": [], "taluka": "Quepem", "district": "South Goa", "lat": 15.2719, "lon": 74.1319},
+    {"name": "Bicholim", "aliases": [], "taluka": "Bicholim", "district": "North Goa", "lat": 15.5836, "lon": 73.9586},
+    {"name": "Pernem", "aliases": [], "taluka": "Pernem", "district": "North Goa", "lat": 15.7197, "lon": 73.8106},
+    {"name": "Sanguem", "aliases": [], "taluka": "Sanguem", "district": "South Goa", "lat": 15.2222, "lon": 74.2530},
+    {"name": "Dharbandora", "aliases": [], "taluka": "Dharbandora", "district": "South Goa", "lat": 15.3397, "lon": 74.2792},
+    {"name": "Calangute", "aliases": [], "taluka": "Bardez", "district": "North Goa", "lat": 15.5357, "lon": 73.7561},
+    {"name": "Baga", "aliases": [], "taluka": "Bardez", "district": "North Goa", "lat": 15.5613, "lon": 73.7527},
+    {"name": "Candolim", "aliases": [], "taluka": "Bardez", "district": "North Goa", "lat": 15.5140, "lon": 73.7635},
+    {"name": "Morjim", "aliases": [], "taluka": "Pernem", "district": "North Goa", "lat": 15.6427, "lon": 73.7365},
+    {"name": "Arambol", "aliases": [], "taluka": "Pernem", "district": "North Goa", "lat": 15.7037, "lon": 73.6813},
+    {"name": "Agonda", "aliases": [], "taluka": "Canacona", "district": "South Goa", "lat": 15.0758, "lon": 74.0159},
+    {"name": "Palolem", "aliases": [], "taluka": "Canacona", "district": "South Goa", "lat": 15.0075, "lon": 74.0238},
+    {"name": "Colva", "aliases": [], "taluka": "Salcete", "district": "South Goa", "lat": 15.2388, "lon": 73.9257},
+    {"name": "Benaulim", "aliases": [], "taluka": "Salcete", "district": "South Goa", "lat": 15.2433, "lon": 73.9427},
+    {"name": "Majorda", "aliases": [], "taluka": "Salcete", "district": "South Goa", "lat": 15.2478, "lon": 73.9507}
+  ]
+}

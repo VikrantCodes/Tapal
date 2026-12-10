@@ -1,0 +1,15 @@
+requests
+beautifulsoup4
+feedparser
+pandas
+pydantic>=2.0
+litellm
+langchain
+langchain-community
+chromadb
+plotly
+streamlit
+typer
+python-dotenv
+lxml
+html5lib

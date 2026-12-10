@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tapal"
+version = "0.1.0"
+description = "Goa's news, dispatched on a map"
+requires-python = ">=3.11"
+dependencies = [
+    "requests",
+    "beautifulsoup4",
+    "feedparser",
+    "pandas",
+    "pydantic>=2.0",
+    "litellm",
+    "langchain",
+    "langchain-community",
+    "chromadb",
+    "plotly",
+    "streamlit",
+    "typer",
+    "python-dotenv",
+    "lxml",
+    "html5lib",
+]
+
+[project.scripts]
+tapal = "tapal.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["tapal*"]

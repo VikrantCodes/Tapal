@@ -1,0 +1,110 @@
+"""Tapal configuration: env, categories, colours, sources, thresholds."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# --- LLM / LiteLLM ---------------------------------------------------------
+NVIDIA_NIM_API_KEY = os.getenv("NVIDIA_NIM_API_KEY", "")
+CHAT_MODEL = os.getenv("CHAT_MODEL", "nvidia_nim/meta/llama-3.1-70b-instruct")
+BATCH_SIZE = int(os.getenv("BATCH_SIZE", "10"))
+TOP_K = int(os.getenv("TOP_K", "5"))
+
+# --- Paths -----------------------------------------------------------------
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+GOA_GEOJSON = os.path.join(DATA_DIR, "goa.geojson")
+GOA_FALLBACK = os.path.join(DATA_DIR, "goa_fallback.json")
+PLACES_PATH = os.path.join(DATA_DIR, "places.json")
+DB_PATH = os.getenv("DB_PATH", os.path.join(BASE_DIR, ".cache", "tapal.db"))
+CHROMA_DIR = os.getenv("CHROMA_DIR", os.path.join(BASE_DIR, ".cache", "chroma"))
+
+# --- Categories ------------------------------------------------------------
+CATEGORIES = [
+    "crime",
+    "accident",
+    "govt_scheme",
+    "tourism",
+    "civic",
+    "environment",
+    "politics",
+    "economy",
+    "weather",
+    "other",
+]
+
+CATEGORY_COLOURS = {
+    "crime": "#ef4444",
+    "accident": "#f97316",
+    "govt_scheme": "#3b82f6",
+    "tourism": "#22c55e",
+    "civic": "#a855f7",
+    "weather": "#14b8a6",
+    "politics": "#9ca3af",
+    "other": "#000000",
+}
+
+SENTIMENTS = [-1, 0, 1]
+
+# --- Sources ---------------------------------------------------------------
+USER_AGENT = "Tapal/0.1 (portfolio project)"
+REQUEST_TIMEOUT = 10
+REQUEST_DELAY = 2.0  # seconds between requests
+
+SOURCES = [
+    {
+        "id": "herald_goa",
+        "name": "Herald Goa",
+        "rss": "https://www.heraldgoa.in/feed/",
+        "module": "tapal.scrapers.herald",
+    },
+    {
+        "id": "the_goan",
+        "name": "The Goan",
+        "rss": "https://thegoan.net.in/feed/",
+        "module": "tapal.scrapers.thegoan",
+    },
+    {
+        "id": "navhind_times",
+        "name": "Navhind Times",
+        "rss": "https://www.navhindtimes.in/feed/",
+        "module": "tapal.scrapers.navhind",
+    },
+    {
+        "id": "toi_goa",
+        "name": "Times of India Goa",
+        "rss": "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms",
+        "module": "tapal.scrapers.toi_goa",
+    },
+    {
+        "id": "gov_goa",
+        "name": "goa.gov.in",
+        "rss": None,
+        "module": "tapal.scrapers.govgoa",
+    },
+]
+
+# --- Map -------------------------------------------------------------------
+GOA_LAT_MIN, GOA_LAT_MAX = 14.9, 15.8
+GOA_LON_MIN, GOA_LON_MAX = 73.6, 74.4
+GOA_CENTER_LAT = 15.35
+GOA_CENTER_LON = 74.0
+LAND_COLOUR = "#f5f1e6"
+BORDER_COLOUR = "#888888"
+SEA_COLOUR = "#dbeafe"
+DEFAULT_ZOOM = 1.6
+
+@lru_cache
+def config() -> dict:
+    return {
+        "CHAT_MODEL": CHAT_MODEL,
+        "BATCH_SIZE": BATCH_SIZE,
+        "TOP_K": TOP_K,
+        "DB_PATH": DB_PATH,
+        "CHROMA_DIR": CHROMA_DIR,
+    }
