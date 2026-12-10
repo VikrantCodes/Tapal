@@ -71,6 +71,12 @@ def _run_scrape() -> None:
 
 def main() -> None:
     _init_state()
+    # Shareable filtered views via URL (?category=crime&locality=Bicholim).
+    qp = st.query_params
+    if qp.get("category") and not st.session_state.category:
+        st.session_state.category = [qp.get("category")]
+    if qp.get("locality") and st.session_state.selected_locality is None:
+        st.session_state.selected_locality = qp.get("locality")
     places = load_places()
 
     st.title("Tapal (\u0924\u091a\u092a\u094d\u092a\u0932) - Goa's news, dispatched on a map")
@@ -78,8 +84,8 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Filters")
-        cats = distinct("category")
-        dists = distinct("district")
+        cats = distinct(column="category")
+        dists = distinct(column="district")
         talukas = sorted({p["taluka"] for p in places})
         st.multiselect("Category", options=[c for c in CATEGORIES if c in cats],
                        key="category", default=st.session_state.category)
