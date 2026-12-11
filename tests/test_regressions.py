@@ -146,7 +146,7 @@ def test_unmapped_locality_does_not_crash_the_map(tmp_path, monkeypatch):
         ]
     )
     df = get_articles()
-    fig, pins, _stats = _map_figure(df, load_places(), None, None, "state")
+    fig, pins, _stats = _map_figure(df, load_places(), None, None, "state", True)
     assert pins == []
     assert len(fig.data) > 0
 
@@ -159,7 +159,10 @@ def test_map_uirevision_changes_with_selection():
     state = goa_map_figure(*common, None, None)
     picked = goa_map_figure(*common, None, "Panaji")
     assert state.layout.uirevision != picked.layout.uirevision
-    assert picked.layout.uirevision.endswith("Panaji")
+    assert "Panaji" in picked.layout.uirevision
+    # The theme is part of the revision, so a theme switch re-frames the map.
+    light = goa_map_figure(*common, None, "Panaji", dark_mode=False)
+    assert light.layout.uirevision != picked.layout.uirevision
 
 
 def test_unusable_vector_index_is_rebuilt(tmp_path, monkeypatch):
@@ -274,16 +277,6 @@ def test_reset_is_a_callback_not_inline_assignment():
     ]
     assert "rerun" not in calls
     assert callable(app._reset_filters)
-
-
-def test_record_events_can_be_marked_idempotent():
-    """Streamlit re-renders every tab on each rerun, so events need a guard."""
-    import inspect
-
-    from tapal import app
-
-    sig = inspect.signature(app._record)
-    assert "once_per" in sig.parameters
 
 
 def test_provider_resolution_is_consistent(monkeypatch):

@@ -81,6 +81,8 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 GOA_STATE = os.path.join(DATA_DIR, "goa_state.geojson")
 GOA_DISTRICTS = os.path.join(DATA_DIR, "goa_districts.geojson")
 GOA_TALUKAS = os.path.join(DATA_DIR, "goa_talukas.geojson")
+# Maharashtra and Karnataka, clipped to a window around Goa: map context only.
+GOA_CONTEXT_STATES = os.path.join(DATA_DIR, "goa_context_states.geojson")
 PLACES_PATH = os.path.join(DATA_DIR, "places.json")
 def db_path() -> str:
     return os.environ.get("DB_PATH", os.path.join(BASE_DIR, ".cache", "tapal.db"))

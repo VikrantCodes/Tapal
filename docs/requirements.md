@@ -26,9 +26,8 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - FR17 Map motion: selecting a locality animates the view (650 ms `cubic-in-out` axis transition), highlights the pin with a halo ring and a larger core, and arms a 22-frame Plotly pulse animation with a play control. Pin halos breathe via concentric glow rings.
 - FR18 3D feed cards: story cards use CSS `perspective`/`transform-style: preserve-3d`, lifting and tilting on hover with a press-state reset and an entrance animation. Hooks slide on hover, category chips are colour-coded, and the active story carries a "Active on map" tag.
 - FR19 Dashboard pulse: a fourth tab reports hotspots, category mix, source health, seven-day activity and sentiment split. All aggregates come from `tapal.insights` — plain read-only SQL, no LLM.
-- FR20 Gamification: XP, level, daily streak and badges persist across sessions in a separate SQLite database (`tapal.progress`), so progress survives a Streamlit restart. Events tracked: map pins opened, localities visited, articles read, categories filtered, briefing read. Seven badges are defined with hints.
 - FR21 Briefing cards: the dashboard briefing renders each story as a link card (headline, hook line, source, time, locality) grouped by category, while `tapal brief --json` exposes the same structure for scripting.
-- FR22 Design system: a single injected CSS block defines the palette, typography (Inter + Playfair Display), spacing, card, chip, badge and panel styles so the whole dashboard stays visually consistent.
+- FR22 Design system: one injected CSS block defines both palettes, typography (Inter + Playfair Display), spacing, card, chip and panel styles, so the whole dashboard stays visually consistent.
 
 ## Non-functional
 - NFR1 Retry with exponential backoff on 429 and 5xx.
@@ -44,16 +43,22 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR11 The dependency set must be installable and mutually consistent: `pydantic<2.11` (ChromaDB 1.5 needs `pydantic.BaseSettings`), `litellm<1.64` (newer releases need pydantic 2.11+). The pins live in both `requirements.txt` and `pyproject.toml`.
 - NFR12 The vector index is a cache, not a source of truth. An index written by an incompatible Chroma version must be detected, discarded and rebuilt from SQLite automatically.
 - NFR14 Widget-bound session state may only be mutated from a callback. A filter reset must never raise `StreamlitWidgetAlreadyInstantiatedError`.
-- NFR15 Scoring events must be idempotent. Streamlit re-renders every tab on each rerun, so "read the briefing" or "filter by category" may not award XP more than once.
 - NFR16 Every image referenced by the README must exist in the repository, and every image in the repository must be referenced. Screenshots are regenerated from the running app with `scripts/shoot_screenshots.py` so they cannot drift from the code.
 - NFR17 The active inference provider must be selectable by environment variables alone (`MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_BASE_URL`, `MODEL_API_KEY`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`), read at call time, with no business-logic change.
 - NFR18 Structured output must never be assumed. `tapal schema-check` probes the server per model and reports whether a JSON Schema is actually honoured; a server that rejects it must degrade to a clear failure, not a silent empty answer.
 - NFR19 Benchmark ground truth must not be model-generated and must not be derived from the rules under evaluation. The benchmark dataset is curated by reading the source text and is versioned in `data/bench_gold.csv`.
 - NFR20 A benchmark run must never change the configured model. It reports a recommendation; switching is a manual decision.
 - NFR22 Production must not depend on a local machine or a localhost inference endpoint. Model serving is separate from the application and configured through the environment.
-- NFR23 Production storage must survive a redeploy: SQLite, ChromaDB, the XP database and the saved UI settings live under one persistent directory, mounted at `/app/.cache`.
+- NFR23 Production storage must survive a redeploy: SQLite, ChromaDB and the saved UI settings live under one persistent directory, mounted at `/app/.cache`.
 - NFR24 The repository must be container-free: no Dockerfile, no compose file, no container in the deployment path. LM Studio and Ollama cannot run in a macOS container, so a container would add a layer without packaging anything useful.
 - NFR25 The active model must be selectable from the dashboard. The picker lists every model the active provider serves, switching must take effect without a restart, and the choice must persist so the dashboard and the CLI use the same model.
+- NFR26 Two themes, one set of tokens. Dark mode is pitch black (`#000000`) with white text; light mode is pure white (`#FFFFFF`) with black text. The same tokens drive the CSS and the map figure, so the two can never drift apart.
+- NFR27 Streamlit's own chrome must not leak into either theme: the header, toolbar and decoration are hidden, and every input, dropdown, popover, button and dataframe is restyled.
+- NFR28 The map must show Goa's context: Maharashtra and Karnataka as muted neighbouring land, the Arabian Sea to the west, both districts and all twelve talukas, and key towns. The category legend is drawn outside the map so it can never cover the water.
+- NFR29 Hovering or scrolling a story in the feed highlights the matching pin on the map, without triggering a Streamlit rerun.
+- NFR30 The dashboard must show grounded corpus facts (story count, active sources, places covered, geocoded coverage, last update) and no scores, levels, badges or streaks.
+- NFR31 Synthetic records must be labelled as such wherever they appear, so demo text is never mistaken for live reporting.
+
 
 ## Out of scope
 Google Maps or any map API, Google News, auth, full-article scraping, street-level geocoding, deployment, LoRA/Jupyter (optional Colab after the push).
@@ -68,14 +73,18 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - No LLM prompt or reasoning text is rendered anywhere in the dashboard or the CLI briefing.
 - Every story in the dashboard shows exactly one hook line of at most 132 characters.
 - The map renders the ocean gradient, land extrusion, luminous coast and glowing pins; selecting a locality arms the pulse animation and zooms the view.
-- `tapal progress` prints XP, level, streak and badge status; progress survives a process restart.
 - `tapal insights` prints hotspots, category mix and source health without calling an LLM.
 - The dashboard loads and stays usable with no LLM and no vector index, reporting what is unavailable.
 - A fresh install from `requirements.txt` yields a working LiteLLM + ChromaDB + pydantic set.
-- Resetting the filters does not raise, and XP does not grow when the page is merely re-rendered.
+- Resetting the filters does not raise.
 - `tapal providers` reports the health of every provider and the models each serves.
 - `tapal schema-check` reports, per model, whether a JSON Schema is honoured.
 - `tapal bench` produces a JSON report with valid-JSON rate, accuracy, precision, recall, locality accuracy, summary consistency, latency, tokens per second and server memory, and leaves `MODEL_NAME` unchanged.
 - The dashboard renders with `MODEL_PROVIDER=lmstudio` and with `MODEL_PROVIDER=ollama`.
 - The repository contains no Dockerfile or compose file, and `make run` starts the dashboard natively.
+- The theme toggle switches the page and the map between pitch black and pure white in one click, and the choice survives a restart.
+- No Streamlit chrome (white bar, unstyled dropdown, beige box) is visible in either theme.
+- The map shows Maharashtra, Karnataka, the Arabian Sea, both districts, the twelve talukas and key towns, and the legend sits outside the map area.
+- Hovering a story in the feed highlights the matching pin on the map without a page rerun.
+- The sidebar shows story count, active sources, places covered, geocoded coverage and last update - and no XP, levels, badges or streaks anywhere in the app, the CLI or the docs.
 - The model picker lists the provider's models, switching one takes effect immediately, and the choice survives a restart (`tapal models --set <model>` does the same from the terminal).

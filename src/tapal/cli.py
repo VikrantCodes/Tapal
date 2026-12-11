@@ -238,33 +238,6 @@ def brief(
 
 
 @app.command()
-def progress(
-    reset: bool = typer.Option(False, "--reset", help="Clear stored XP and badges."),
-):
-    """Show player progress: XP, level, streak and badges."""
-    from tapal import progress as progress_mod
-
-    if reset:
-        progress_mod.reset()
-        typer.echo("Progress reset.")
-        return
-    summary = progress_mod.progress_summary()
-    typer.echo(f"XP: {summary['xp']}")
-    typer.echo(f"Level: {summary['level']} ({summary['level_name']})")
-    typer.echo(f"Streak: {summary['streak']} day(s)")
-    typer.echo(
-        f"Localities explored: {summary['localities']}  "
-        f"articles opened: {summary['articles_opened']}"
-    )
-    typer.echo(
-        f"Badges: {summary['earned_count']}/{summary['total_badges']}"
-    )
-    for badge in summary["badges"]:
-        mark = "x" if badge["earned"] else " "
-        typer.echo(f"  [{mark}] {badge['label']} — {badge['hint']}")
-
-
-@app.command()
 def insights(
     as_json: bool = typer.Option(False, "--json", help="Emit insights as JSON."),
 ):
@@ -305,7 +278,6 @@ def demo(
     os.environ["DEMO_MODE"] = "1"
     os.environ["DB_PATH"] = DEMO_DB
     os.environ["CHROMA_DIR"] = os.path.join(os.path.dirname(DEMO_DB), "chroma_demo")
-    os.environ["TAPAL_PROGRESS_DB"] = os.path.join(os.path.dirname(DEMO_DB), "progress_demo.db")
     if not os.path.exists(DEMO_SAMPLE):
         typer.echo(f"Sample file not found: {DEMO_SAMPLE}")
         raise typer.Exit(1)
@@ -320,7 +292,6 @@ def demo(
     env["DEMO_MODE"] = "1"
     env["DB_PATH"] = DEMO_DB
     env["CHROMA_DIR"] = os.path.join(os.path.dirname(DEMO_DB), "chroma_demo")
-    env["TAPAL_PROGRESS_DB"] = os.path.join(os.path.dirname(DEMO_DB), "progress_demo.db")
     # Absolute path so the dashboard starts from any working directory.
     app_path = os.path.join(BASE_DIR, "src", "tapal", "app.py")
     result = subprocess.run(
@@ -621,20 +592,14 @@ def schema_check(
 
 
 @app.command()
-def reset(
-    yes: bool = False,
-    keep_progress: bool = typer.Option(
-        False, "--keep-progress", help="Do not delete the XP / badge database."),
-):
-    """Delete .cache/tapal.db and .cache/chroma. Pass --yes to confirm."""
+def reset(yes: bool = False):
+    """Delete .cache/tapal.db, .cache/chroma and .cache/settings.json. Pass --yes to confirm."""
     if not yes:
         typer.echo("Refusing: pass --yes to confirm deletion.")
         raise typer.Exit(1)
-    from tapal.progress import progress_db_path
+    from tapal.settings import settings_path
 
-    targets = [db_path(), chroma_dir()]
-    if not keep_progress:
-        targets.append(progress_db_path())
+    targets = [db_path(), chroma_dir(), settings_path()]
     removed = []
     for p in targets:
         if os.path.exists(p):
@@ -651,7 +616,6 @@ def doctor():
     """Print database and index health summary."""
     from tapal import index as tapal_index
     from tapal.llm import llm_available, ollama_reachable
-    from tapal.progress import progress_db_path, progress_summary
     from tapal.store import get_articles
 
     df = get_articles()
@@ -683,7 +647,6 @@ def doctor():
     except Exception as exc:  # noqa: BLE001
         chroma_count = f"error: {exc}"
     reachable = ollama_reachable()
-    summary = progress_summary()
     typer.echo(f"DB: {db_path()}")
     typer.echo(f"articles: {total}")
     typer.echo(f"with category: {with_cat}")
@@ -698,9 +661,8 @@ def doctor():
     typer.echo(f"LiteLLM importable: {llm_available()}")
     typer.echo(f"fixture-like row present: {fixture_like}")
     typer.echo(f"Ollama reachable: {reachable}")
-    typer.echo(f"Progress DB: {progress_db_path()}")
-    typer.echo(f"XP: {summary['xp']} (level {summary['level']} {summary['level_name']}), "
-               f"badges {summary['earned_count']}/{summary['total_badges']}")
+    from tapal.settings import settings_path
+    typer.echo(f"Settings: {settings_path()}")
 
 
 if __name__ == "__main__":

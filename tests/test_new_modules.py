@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from tapal import insights, progress
+from tapal import insights
 from tapal.hooks import hook_line, safe_summary
 from tapal.store import clean_and_store
 
@@ -178,64 +178,3 @@ def test_dashboard_snapshot_shape(seeded):
     for key in ("overview", "hotspots", "category_mix", "timeline", "sources",
                 "localities", "sentiment"):
         assert key in snap
-
-
-# ----------------------------------------------------------------- progress
-
-
-@pytest.fixture()
-def progress_db(tmp_path, monkeypatch):
-    path = str(tmp_path / "progress.db")
-    monkeypatch.setenv("TAPAL_PROGRESS_DB", path)
-    return path
-
-
-def test_progress_roundtrip(progress_db):
-    state = progress.load_state(progress_db)
-    assert state["xp"] == 0
-    state["xp"] = 42
-    progress.save_state(state, progress_db)
-    assert progress.load_state(progress_db)["xp"] == 42
-
-
-def test_first_pin_awards_badge(progress_db):
-    state, earned = progress.record_event("pin", "Panaji", progress_db)
-    assert "first_pin" in earned
-    assert state["xp"] > 0
-
-
-def test_badges_are_not_awarded_twice(progress_db):
-    _state, first = progress.record_event("pin", "Panaji", progress_db)
-    _state, second = progress.record_event("pin", "Panaji", progress_db)
-    assert "first_pin" in first
-    assert "first_pin" not in second
-
-
-def test_map_hopper_needs_five_localities(progress_db):
-    earned_all = []
-    for i in range(5):
-        _state, earned = progress.record_event("locality", f"Place{i}", progress_db)
-        earned_all.extend(earned)
-    assert "map_hopper" in earned_all
-
-
-def test_levels_and_summary(progress_db):
-    state, _ = progress.record_event("pin", "Panaji", progress_db)
-    summary = progress.progress_summary(state)
-    assert summary["level"] >= 1
-    assert summary["level_name"]
-    assert 0 <= summary["level_pct"] <= 100
-    assert summary["total_badges"] == len(progress.BADGES)
-
-
-def test_progress_survives_reload(progress_db):
-    progress.record_event("pin", "Panaji", progress_db)
-    reloaded = progress.load_state(progress_db)
-    assert reloaded["xp"] > 0
-    assert "first_pin" in reloaded["badges"]
-
-
-def test_reset_clears_progress(progress_db):
-    progress.record_event("pin", "Panaji", progress_db)
-    progress.reset(progress_db)
-    assert progress.load_state(progress_db)["xp"] == 0

@@ -12,6 +12,9 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "feedparser>=6.0",
     "pandas>=2.0",
+    # The LM Studio provider talks to its OpenAI-compatible endpoint with
+    # the official OpenAI SDK.
+    "openai>=1.40",
     # pydantic < 2.11: chromadb 1.5.x imports BaseSettings from pydantic,
     # which moved to pydantic-settings in 2.11.
     "pydantic>=2.0,<2.11",
@@ -20,7 +23,9 @@ dependencies = [
     "litellm>=1.60,<1.64",
     "chromadb>=0.6,<1.6",
     "plotly>=5.18",
-    "streamlit>=1.32",
+    # The feed-to-map sync bridge runs in a same-origin components.v1.html
+    # iframe, the only Streamlit API that can host an inline script.
+    "streamlit>=1.32,<2.0",
     "typer>=0.9",
     "python-dotenv>=1.0",
 ]

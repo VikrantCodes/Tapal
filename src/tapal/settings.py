@@ -19,6 +19,7 @@ SETTINGS_FILE = "settings.json"
 DEFAULT_SETTINGS: dict[str, Any] = {
     "model": "",
     "provider": "",
+    "dark_mode": "1",
 }
 
 

@@ -38,10 +38,10 @@
 
 ## UI design system
 
-- [x] T25 One injected CSS block: palette, typography, spacing, panels, chips, badges
+- [x] T25 One injected CSS block: palette, typography, spacing, panels, chips
 - [x] T26 Hero strip: live counters, stacked category-mix bar, top categories
 - [x] T27 3D story cards: perspective, hover tilt, press reset, entrance animation
-- [x] T28 Sidebar: XP panel, grouped filters, reset, source health
+- [x] T28 Sidebar: grouped filters, reset, corpus metrics
 - [x] T29 Briefing tab as hook-line link cards grouped by category
 - [x] T30 Pulse tab: hotspots, category mix, source health, 7-day activity, sentiment
 - [x] T31 Escape all dynamic strings before HTML injection
@@ -49,8 +49,8 @@
 ## Backend
 
 - [x] T32 New `insights.py`: overview, hotspots, category mix, timeline, sources, sentiment
-- [x] T33 New `progress.py`: persisted XP, six levels, daily streak, seven badges
-- [x] T34 Wire player events (pin, locality, article, category, briefing) into the UI
+- [x] T33 ~~`progress.py`~~ (removed in T97 - gamification was dropped)
+- [x] T34 ~~Wire player events into the UI~~ (removed in T97)
 - [x] T35 CLI: `tapal insights`, `tapal progress`, `tapal brief --json`
 
 ## Docs and release
@@ -123,7 +123,23 @@
 - [x] T89 Model picker in the top bar: lists every model the active provider serves, switches on the spot, persists the choice
 - [x] T90 `tapal models` command: list the provider's models and save the active one from the terminal
 - [x] T91 The saved choice takes precedence over `MODEL_NAME`, so the dashboard and the CLI always use the same model
-- [x] T92 Rebuild the UI from scratch as a dark, map-first instrument panel: design tokens, top bar with live ticker and status light, slim filter sidebar, compact progress strip, minimal story cards, hairline panels
+- [x] T92 Rebuild the UI from scratch as a dark, map-first instrument panel: design tokens, top bar with live ticker and status light, slim filter sidebar, compact corpus metrics, minimal story cards, hairline panels
 - [x] T93 Compact the story cards: category dot, tight headline, one hook line, source and place chips, active story marker
 - [x] T94 Compact relative times (`now`, `5m`, `3h`, `2d`) and the `›` breadcrumb separator; tests updated to the new contract
 - [x] T95 Tests: Docker files removed, native deployment asserted, model override / persistence / CLI covered (193 pass)
+
+## Pitch-black / pure-white theme, geographic map, feed-to-map sync, no gamification
+
+- [x] T96 New `theme.py`: the two palettes as immutable tokens, shared by the CSS and the map figure
+- [x] T97 Remove gamification entirely: `progress.py`, the `tapal progress` command, the XP panel, the badge shelf and every XP / level / streak reference in the app, the CLI and the docs
+- [x] T98 Replace the sidebar panel with grounded corpus metrics: stories, active sources, places covered, geocoded coverage, last update
+- [x] T99 Fetch and clip Maharashtra and Karnataka into `data/goa_context_states.geojson` (31 KB, from the same public source as the Goa files) via `scripts/get_context_states.py`
+- [x] T100 Map overhaul: Arabian Sea base, neighbouring land, coastal shelf, district partitions, all twelve talukas, key town labels, rich hover tooltips, legend moved outside the map
+- [x] T101 Theme-aware map: paper and plot backgrounds, land and context fills, borders, label colours and pin rings follow the theme
+- [x] T102 Hide Streamlit's header, toolbar and decoration; restyle every input, dropdown, popover, button and dataframe for both themes
+- [x] T103 Single-row header: wordmark, corpus summary, Refresh Data, theme toggle, model picker, provider health
+- [x] T104 Refresh Data button wired to the real pipeline: scrape -> backfill -> enrich -> index, with a spinner and a status line
+- [x] T105 Headline strip: a thin marquee of the latest stories under the header, latest one marked, no interaction weight
+- [x] T106 Feed-to-map sync: a same-origin client-side bridge uses `mouseover` and `IntersectionObserver` to highlight the matching pin with `Plotly.Fx.hover`, without a Streamlit rerun
+- [x] T107 Label synthetic demo records so they are never mistaken for live reporting
+- [x] T108 Sync README, docs and config files with the new behaviour; no Docker or gamification strings left

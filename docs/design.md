@@ -22,8 +22,9 @@ tapal/
     sqlqa.py       # schema prompt, SELECT guard, run read-only
     router.py      # sql | rag | both
     hooks.py       # hook_line(): one short safe line per article (shared by CLI + UI)
+    theme.py       # the two palettes: dark (pitch black) and light (pure white)
+    settings.py    # persisted UI settings: the chosen model and the theme
     insights.py    # read-only aggregates: overview, hotspots, mix, timeline, sources, sentiment
-    progress.py    # persisted XP, levels, streaks, badges (separate SQLite file)
     brief.py       # briefing: CLI text + briefing_payload() for the dashboard
     mapview.py     # immersive Plotly figure: ocean ramp, land extrusion, coast, glowing pins, pulse
     classify_rules.py  tagger.py  # deterministic category/locality rules, LLM fallback
@@ -65,12 +66,14 @@ prompt", "task:", "let me", "the instructions", …) and rejects output that is 
 multi-line, or JSON-like. It runs at three points: on ingest (`enrich._clean_summary`), on
 display (`hooks.hook_line`), and as a repair pass over stored rows (`store.repair_summaries`).
 
-## Gamification
-`progress.py` keeps a JSON state blob in a `progress(key, value, updated_at)` table in its own
-SQLite file (`.cache/progress.db`, overridable with `TAPAL_PROGRESS_DB`) so XP survives a
-Streamlit restart. Events: `pin`, `locality`, `article`, `category`, `briefing`. Seven badges
-are defined with hints; six levels gate on XP; a daily streak is derived from the visited-day
-list. Every write degrades to a no-op if the file cannot be opened.
+## Theme
+`theme.py` holds both palettes as immutable tokens. Dark mode is pitch black (`#000000`
+background, `#0A0A0A` surfaces, `#1A1A1A` borders, `#FFFFFF` text, `#9A9A9A` muted). Light
+mode is pure white (`#FFFFFF`, `#F7F7F7`, `#E2E2E2`, `#000000`, `#525252`). The same
+tokens drive the injected CSS and the map figure, so the theme toggle restyles both at
+once. Streamlit's own header, toolbar and decoration are hidden and every input,
+dropdown, popover, button and dataframe is restyled, so no white bar or beige box
+survives in dark mode.
 
 ## Insights
 `insights.py` answers dashboard questions with plain SQL only: `overview`, `hotspots`,
@@ -78,15 +81,28 @@ list. Every write degrades to a no-op if the file cannot be opened.
 a `dashboard_snapshot()` that returns all of them in one call. No LLM is involved.
 
 ## UI system
-- One injected CSS block in `app.py` defines the whole design system: the ocean/ink palette,
-  Inter + Playfair Display typography, the 3D card treatment, chips, badges, panels, the XP
-  bar and the hero strip. Everything is class-driven so the app has a single source of style.
-- Story cards: CSS `perspective` + `transform-style: preserve-3d`, hover lift with a 3D tilt,
-  press-state reset, entrance animation, category gradient rule, hook line that slides on
-  hover, and an "Active on map" tag on the selected story.
-- Hero strip: live counters, a stacked category-mix bar and the top categories.
-- Four tabs: Map (map + feed), Ask (SQL/RAG), Briefing (hook-line cards), Pulse (insights).
+- One injected CSS block in `app.py` defines the whole design system from the theme
+  tokens: typography (Inter + Playfair Display), spacing, cards, chips, panels and the
+  header. Everything is class-driven so the app has a single source of style.
+- Header, one row: wordmark, a corpus summary, the Refresh Data button, the Dark/Light
+  toggle, the model picker and a provider status light.
+- Headline strip: a thin marquee of the latest headlines under the header. It carries no
+  interaction weight - the text is `pointer-events: none`, the animation pauses on hover,
+  and the latest story is marked.
+- Story cards: a category dot, a tight headline, one hook line, source and place chips,
+  a category accent rail and an entrance animation. The active story is outlined.
+- The sidebar shows grounded corpus facts (stories, active sources, places covered,
+  geocoded coverage, last update) and the filters. No scores, levels, badges or streaks.
+- Four tabs: Map (map + feed), Briefing (hook-line cards), Pulse (insights), Ask (SQL/RAG).
 - All dynamic strings are HTML-escaped with `html.escape` before injection.
+
+## Map sync
+A small script is injected through a same-origin `components.html` iframe, so it can
+reach the page DOM and the parent's Plotly instance. Story cards carry `data-locality`;
+a `mouseover` listener and an `IntersectionObserver` both call `Plotly.Fx.hover` on the
+matching pin. Everything happens client side, so hovering and scrolling never trigger a
+Streamlit rerun. Stories without coordinates, or in a locality with no pin, are ignored
+without error.
 
 ## Colours
 crime red, accident orange, govt_scheme blue, tourism green, civic purple, weather teal,
@@ -182,7 +198,7 @@ more moving parts, not fewer.
 Production (Render, `render.yaml`) uses Render's native Python buildpack:
 `buildCommand` installs the pinned dependencies, `startCommand` launches Streamlit
 bound to `0.0.0.0`, and a persistent disk mounted at `/app/.cache` keeps SQLite,
-ChromaDB, the XP database and the saved settings across redeploys. Model serving stays
+ChromaDB and the saved settings across redeploys. Model serving stays
 separate: the inference endpoint comes from the environment and must be reachable from
 the internet, never from `localhost`.
 

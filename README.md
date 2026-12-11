@@ -109,23 +109,36 @@ make run
 
 Open http://localhost:8501.
 
-The interface is a dark, map-first instrument panel. A slim top bar carries the
-wordmark, a live headline ticker, the **model picker** and a provider status light; the
-sidebar holds only the filters and a compact progress strip; the canvas is the map
-with the story feed beside it.
+The interface is a map-first news desk, in one of two strict themes:
+
+- **Dark** — pitch black (`#000000`) background, `#0A0A0A` panels, `#1A1A1A` borders,
+  `#FFFFFF` text, `#9A9A9A` muted.
+- **Light** — pure white (`#FFFFFF`) background, `#F7F7F7` panels, `#E2E2E2` borders,
+  `#000000` text, `#525252` muted.
+
+The **Dark / Light** toggle in the header restyles the page *and* the map at once, and
+the choice is remembered.
+
+The header is a single row: wordmark, a corpus summary, **Refresh Data**, the theme
+toggle, the **model picker** and a provider status light. Under it runs a thin
+headline strip with the latest stories, the newest one marked. The sidebar holds the
+filters and grounded corpus facts — story count, active sources, places covered,
+geocoded coverage and last update. The canvas is the map with the story feed beside it.
 
 Four tabs:
 
-- **Map** — an immersive drawn map of Goa: graded ocean, luminous coastline, glowing
-  pins. Click a pin to dispatch its stories; the map zooms in and the pin starts a
-  pulse animation. The feed on the right shows one short hook line per story.
+- **Map** — Goa in its geographic context: Maharashtra and Karnataka as muted
+  neighbouring land, the Arabian Sea to the west, both districts, all twelve talukas and
+  key towns. Glowing pins carry rich hover cards (place, taluka, district, story count,
+  top headline). Click a pin to dispatch its stories; the map zooms in and the pin starts
+  a pulse animation.
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
 - **Ask** — routed questions answered with SQL (with the generated query shown) and/or
   semantic search over the article index.
 
-XP, level, daily streak and badges persist across restarts; `tapal progress` prints
-them from the terminal.
+**Hover or scroll the feed** and the matching pin lights up on the map. That runs
+entirely in the browser, so it never interrupts with a page reload.
 
 ### Choosing the model
 
@@ -183,7 +196,6 @@ tapal ask "Which taluka had the most crime news this week?"
 tapal brief --lang en # grouped by category, one hook line per story (English only)
 tapal brief --json   # the same briefing as structured JSON
 tapal insights       # hotspots, category mix, source health (no LLM)
-tapal progress       # XP, level, daily streak and badges
 tapal search "<text>" --debug   # raw distances, threshold, embedder, metric
 tapal check-models    # verify the provider, the model id and a JSON call per role
 tapal providers       # health of every provider and the models each one serves
@@ -192,8 +204,8 @@ tapal models --set google/gemma-4-e2b   # save the active model
 tapal schema-check    # probe whether each model really honours a JSON Schema
 tapal bench --model lmstudio:google/gemma-4-e2b --model ollama:lfm3:1.7b
 tapal demo            # demo mode with synthetic data
-tapal reset --yes     # delete .cache/tapal.db, .cache/chroma and the progress db
-tapal doctor          # database/index/progress health summary
+tapal reset --yes     # delete .cache/tapal.db, .cache/chroma and .cache/settings.json
+tapal doctor          # database/index/settings health summary
 ```
 
 ## Benchmarking models
@@ -251,42 +263,76 @@ Results are written to `.cache/benchmarks/benchmark-<timestamp>.json` (plus
 flowchart LR
     S[Scrapers<br/>Navhind Times, TOI Goa,<br/>goa.gov.in] --> P[Pandas<br/>clean + dedupe]
     P --> DB[(SQLite<br/>articles)]
-    DB --> L[LiteLLM -> Ollama<br/>category, locality,<br/>sentiment, summary]
+    DB --> L[Provider layer<br/>LM Studio / Ollama / LiteLLM<br/>category, locality,<br/>sentiment, summary]
     L --> C[(Chroma<br/>title + snippet)]
-    DB --> M[Mapview<br/>Plotly: drawn Goa<br/>outline + pins]
-    M --> A[App: Streamlit<br/>filters, side panel,<br/>Ask box]
+    DB --> M[Mapview<br/>Plotly: Goa in context<br/>sea, districts, talukas, pins]
+    M --> A[App: Streamlit<br/>header, strip, filters,<br/>feed, Ask box]
     A --> R[Router: SQL / RAG / both]
     R --> DB
     R --> C
+    A -. hover / scroll .-> M
 ```
+
+### How the map is drawn
+
+Every polygon comes from the public boundary GeoJSON in `data/` - no map tiles and no
+external map service:
+
+| Layer | Source |
+|---|---|
+| Goa landmass | `data/goa_state.geojson` |
+| North Goa / South Goa | `data/goa_districts.geojson` |
+| 12 talukas | `data/goa_talukas.geojson` |
+| Maharashtra, Karnataka | `data/goa_context_states.geojson` (clipped to the map window by `scripts/get_context_states.py`) |
+
+The sea is the map's background; the neighbouring states are drawn as muted context so
+the coastline reads properly. The category legend is rendered **outside** the map, so it
+can never cover the water.
 
 ## Bring your own model
 
-Ollama is the default LLM provider. The model strings come from env (never hardcoded):
-`ENRICH_MODEL`, `ROUTER_MODEL`, `ANSWER_MODEL`, `FALLBACK_MODEL`, all defaulting to
-`ollama_chat/lfm3:1.7b` (Liquid LFM), and `OLLAMA_API_BASE=http://localhost:11434`.
+The active backend and model come from the environment, never from hardcoded
+strings:
 
-To use NVIDIA NIM or any other LiteLLM provider, set the model env vars to a LiteLLM model string
-(e.g. `nvidia_nim/meta/llama-3.1-70b-instruct`) and provide `NVIDIA_NIM_API_KEY`. Commented NIM
-examples are in `.env.example`. The NVIDIA key is only used when a model string starts with
-`nvidia_nim/`; Ollama needs no key.
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEL_PROVIDER` | `lmstudio` | `lmstudio`, `ollama` or `litellm` |
+| `MODEL_NAME` | `google/gemma-4-e2b` | the model id the server serves |
+| `MODEL_BASE_URL` | `http://localhost:1234/v1` | LM Studio's OpenAI-compatible endpoint |
+| `MODEL_API_KEY` | `lm-studio` | required by the OpenAI SDK, never checked remotely |
+| `MODEL_REASONING_EFFORT` | `none` | `none` switches off a reasoning model's chain of thought |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama's endpoint (the fallback provider) |
+| `OLLAMA_MODEL` | `lfm3:1.7b` | Ollama's model tag (the benchmark baseline) |
+| `ENRICH_MODEL`, `ROUTER_MODEL`, `ANSWER_MODEL`, `FALLBACK_MODEL` | *empty* | per-role overrides; empty means "use the provider's default model" |
+
+So with the defaults, Tapal talks to LM Studio and uses `google/gemma-4-e2b` for every
+role. To switch to Ollama, set `MODEL_PROVIDER=ollama` and `MODEL_NAME=lfm3:1.7b` - or
+just pick the model in the dashboard, which is remembered.
+
+To use NVIDIA NIM or any other LiteLLM provider, set `MODEL_PROVIDER=litellm` and a
+LiteLLM model string (e.g. `nvidia_nim/meta/llama-3.1-70b-instruct`), then provide
+`NVIDIA_NIM_API_KEY`. The NVIDIA key is only used when the model string starts with
+`nvidia_nim/`; the local providers need no key.
 
 ### Tagging honesty (measured)
 
-Enrichment uses a constrained single-label classifier: the model is called with a JSON-schema
-`response_format` (forwarded to Ollama's `format`) and few-shot real chat turns, temperature 0,
-max 16 tokens. The parser accepts only an exact allowed category word (≤5 words, rejects echoes
-and multi-label output); anything else falls back to keyword rules, so no article is ever left
-untagged. `tapal enrich --retry-rules --force` re-tags rule-labelled rows; `tapal debug-tag --n 10`
-prints the exact prompt, raw model output and parsed label so you can verify the valid-label rate
-yourself. With the default `lfm3:1.7b` the valid-label rate is 0% on this hardware, so Tapal runs
-in rules-first mode for tagging (all articles tagged by keyword rules).
+Enrichment uses a constrained single-label classifier: the model is called with a JSON
+Schema (`response_format` for LM Studio, `format` for Ollama) and few-shot real chat turns,
+temperature 0. The parser accepts only an exact allowed category word and rejects echoes
+and multi-label output; anything else falls back to keyword rules, so no article is ever
+left untagged. `tapal enrich --retry-rules --force` re-tags rule-labelled rows;
+`tapal debug-tag --n 10` prints the exact prompt, raw model output and parsed label so you
+can verify the valid-label rate yourself.
 
-Run `tapal export-gold --n 120` then `tapal eval-tagger --gold .cache/gold.csv` for per-method
-accuracy and per-class precision/recall (rules vs LLM vs an optional second model) against
-assistant-drafted gold rows — rules are never used as ground truth. The gold set is
-assistant-drafted from title/snippet (rule-based judgment as a starting point) and spot-checked,
-not independently human-labelled; see `.cache/gold.csv` (gitignored).
+Measured on the curated benchmark set, `google/gemma-4-e2b` on LM Studio returns a valid
+label for **100%** of items, with 71.4% classification accuracy against the curated labels.
+
+The benchmark set in `data/bench_gold.csv` holds 49 articles whose labels were assigned
+by reading the title and snippet — not by a model and not by the keyword rules, which would
+make the comparison circular. `tapal bench` reports accuracy, per-class precision/recall,
+locality extraction, summary consistency, latency, tokens per second and memory for every
+candidate model. `tapal export-gold` / `tapal eval-tagger` remain for the rules-versus-LLM
+comparison against a spot-checked draft set.
 
 `tapal calibrate-rag` measures expected-hit vs best-wrong-hit distances over demo probes
 (`data/rag_probes.json`) and suggests `RAG_STRICT`. Both thresholds live in config.py:

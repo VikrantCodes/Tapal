@@ -12,7 +12,13 @@ import math
 import os
 from typing import Any
 
-from tapal.config import GOA_CENTER_LAT, GOA_DISTRICTS, GOA_STATE, GOA_TALUKAS
+from tapal.config import (
+    GOA_CENTER_LAT,
+    GOA_CONTEXT_STATES,
+    GOA_DISTRICTS,
+    GOA_STATE,
+    GOA_TALUKAS,
+)
 
 _COS_LAT = math.cos(math.radians(GOA_CENTER_LAT))
 
@@ -20,6 +26,18 @@ _COS_LAT = math.cos(math.radians(GOA_CENTER_LAT))
 def load_state() -> list[dict[str, Any]]:
     """Load data/goa_state.geojson; return its feature dicts (1 feature)."""
     with open(GOA_STATE, encoding="utf-8") as fh:
+        return json.load(fh).get("features", [])
+
+
+def load_context_states() -> list[dict[str, Any]]:
+    """Load the neighbouring states (Maharashtra, Karnataka) used as map context.
+
+    The file is optional: when it is missing the map simply draws Goa on its
+    own, so a fresh clone without the context data still renders.
+    """
+    if not os.path.exists(GOA_CONTEXT_STATES):
+        return []
+    with open(GOA_CONTEXT_STATES, encoding="utf-8") as fh:
         return json.load(fh).get("features", [])
 
 
