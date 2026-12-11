@@ -65,6 +65,9 @@ def test_the_map_height_is_not_carried_in_the_url():
     assert "Plotly.Plots.resize" in BRIDGE
     # The chart's height comes from the pane.
     assert "--tp-map-h" in APP
+    # A relayout may restore the ranges after a resize, but it must never
+    # set a height: that is what fought the user's zoom.
+    assert "relayout(plot, {height" not in BRIDGE
 
 
 def test_the_pulse_has_its_own_trace():
@@ -82,15 +85,18 @@ def test_the_bridge_is_versioned():
 
 
 def test_the_chart_is_never_resized():
-    """A relayout makes Streamlit re-render the chart at its original
-    height, which resizes it again - an endless loop.  The browser reports
-    the height and the app builds the chart to fit, so no live figure is
-    ever resized."""
-    # The automatic fit must not resize a live figure.  The zoom and reset
-    # buttons may: those are deliberate user actions.
+    """A relayout that sets a height makes Streamlit re-render the chart at
+    its original height, which resizes it again - an endless loop.  The chart
+    is sized by CSS and Plotly draws into its container, so the height is
+    never set on a live figure.  A relayout that only restores the ranges
+    after a resize is fine."""
     fit = BRIDGE[BRIDGE.index("function fitMap()"):BRIDGE.index("function applyCompact")]
-    assert "Plotly.relayout" not in fit
+    assert "relayout(plot, {height" not in fit
+    assert '"height"' not in fit
     assert "Plotly.restyle" in BRIDGE
+    # The chart's height comes from the pane.
+    assert "--tp-map-h" in APP
+    assert "autosize=True" in APP
 
 
 # ---------------------------------------------------------- the chrome

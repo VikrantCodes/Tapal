@@ -350,8 +350,18 @@ TEMPLATE = r"""
     const height = plot.clientHeight;
     if (!height || Math.abs(height - lastPlotHeight) < 8) return;
     lastPlotHeight = height;
+    // The viewport is the user's.  A resize re-fits the plot to its
+    // container, so the ranges are put back afterwards.
+    const xr = plot.layout.xaxis && plot.layout.xaxis.range;
+    const yr = plot.layout.yaxis && plot.layout.yaxis.range;
     try {
       parentWin.Plotly.Plots.resize(plot);
+      if (xr && yr) {
+        parentWin.Plotly.relayout(plot, {
+          "xaxis.range": xr.slice(),
+          "yaxis.range": yr.slice()
+        });
+      }
     } catch (e) { /* ignore */ }
   }
 
@@ -380,13 +390,15 @@ TEMPLATE = r"""
       const info = pulseInfo(plot);
       if (trace === undefined || trace === null || !info.base_size) return;
       const phase = ((performance.now() - startedAt) % cycle) / cycle;
-      // Ease-out expansion, then fade: one smooth breath.
-      const scale = 1.15 + 1.75 * (1 - Math.pow(1 - phase, 2.2));
-      const alpha = 0.5 * Math.pow(1 - phase, 1.25);
+      // A mild shimmer around the pin: the halo grows only a little and
+      // fades, so nearby pins and labels stay legible and the view never
+      // appears to jump.
+      const scale = 1.06 + 0.34 * Math.sin(Math.PI * phase);
+      const alpha = 0.30 * Math.pow(Math.sin(Math.PI * phase), 1.4);
       try {
         parentWin.Plotly.restyle(plot, {
           "marker.size": info.base_size * scale,
-          "marker.color": "rgba(" + info.rgb + "," + (alpha * 0.5).toFixed(4) + ")",
+          "marker.color": "rgba(" + info.rgb + "," + (alpha * 0.35).toFixed(4) + ")",
           "marker.line.color": "rgba(" + info.line_rgb + "," + alpha.toFixed(4) + ")"
         }, [trace]);
       } catch (e) { /* ignore */ }

@@ -443,7 +443,7 @@ def goa_map_figure(
             fig.add_trace(go.Scatter(
                 x=xs, y=ys, mode="lines", fill="toself",
                 fillcolor=fill,
-                line=dict(color=theme.land_edge, width=1.1),
+                line=dict(color=theme.state_stroke, width=theme.state_stroke_width),
                 hovertemplate=f"<b>{name}</b><br>Neighbouring state<extra></extra>",
                 showlegend=False,
             ))
@@ -460,9 +460,18 @@ def goa_map_figure(
                 y=[y + offset for y in ys],
                 mode="lines", fill="toself",
                 fillcolor=colour,
-                line=dict(color=theme.land_edge, width=0.6),
+                # The slices are fill only: stroking each one piled nine
+                # borders on top of each other and made the outline heavy.
+                line=dict(width=0),
                 hoverinfo="skip", showlegend=False,
             ))
+    # One hairline outlines the landmass.
+    for xs, ys in state_rings:
+        fig.add_trace(go.Scatter(
+            x=xs, y=ys, mode="lines",
+            line=dict(color=theme.state_stroke, width=theme.state_stroke_width),
+            hoverinfo="skip", showlegend=False,
+        ))
 
     # --------------------------------------------------------- 4. districts
     district_names = []
@@ -479,7 +488,7 @@ def goa_map_figure(
             fig.add_trace(go.Scatter(
                 x=xs, y=ys, mode="lines", fill="toself",
                 fillcolor=fill,
-                line=dict(color=theme.district_line, width=1.6),
+                line=dict(color=theme.district_line, width=theme.district_width),
                 customdata=[[name, name]],
                 hovertemplate=f"<b>{name} district</b><extra></extra>",
                 showlegend=False,
@@ -513,7 +522,7 @@ def goa_map_figure(
             fig.add_trace(go.Scatter(
                 x=xs, y=ys, mode="lines", fill="toself",
                 fillcolor=fill,
-                line=dict(color=line_colour, width=1.0),
+                line=dict(color=line_colour, width=theme.taluka_width),
                 customdata=[[name, props.get("dtname") or "Goa"]],
                 hovertemplate=(
                     f"<b>{name}</b><br>"
@@ -534,13 +543,15 @@ def goa_map_figure(
     for xs, ys in state_rings:
         fig.add_trace(go.Scatter(
             x=xs, y=ys, mode="lines",
-            line=dict(color=_rgba(theme.coast, 0.22), width=10),
+            line=dict(color=_rgba(theme.coast, 0.14), width=9),
             hoverinfo="skip", showlegend=False,
         ))
     for xs, ys in state_rings:
         fig.add_trace(go.Scatter(
             x=xs, y=ys, mode="lines",
-            line=dict(color=theme.coast, width=2.0),
+            # A solid, full-contrast line read as a cut-out, so the
+            # shoreline is a soft, half-transparent hairline.
+            line=dict(color=_rgba(theme.coast, 0.55), width=theme.coast_width),
             hoverinfo="skip", showlegend=False,
         ))
 

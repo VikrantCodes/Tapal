@@ -70,12 +70,32 @@ def _ensure_stop(text: str) -> str:
     return t
 
 
+# Words that read as broken when a sentence is cut just after them.
+_DANGLING = {
+    "a", "an", "the", "and", "or", "but", "nor", "so", "yet", "if", "then",
+    "than", "as", "because", "while", "when", "where", "which", "who", "whose",
+    "that", "to", "for", "with", "without", "from", "by", "of", "in", "on",
+    "at", "after", "before", "during", "over", "under", "into", "onto", "about",
+    "against", "among", "between", "through", "upon", "within", "across",
+    "towards", "toward", "onto", "off", "per", "via", "plus",
+}
+
+
+def _drop_dangling(text: str) -> str:
+    """Remove a trailing function word left hanging by a cut."""
+    words = text.rstrip(" .,;:…").split()
+    if len(words) > 3 and words[-1].lower() in _DANGLING:
+        words = words[:-1]
+    return " ".join(words)
+
+
 def _cap(text: str, max_chars: int = HOOK_MAX_CHARS, max_words: int = HOOK_MAX_WORDS) -> str:
     """Cap a hook by words first, then characters, on a word boundary.
 
     A hook that is cut mid-sentence reads as broken, so a full sentence is
     preferred: if the text has a sentence end inside the limit, the hook
-    stops there instead of trailing off.
+    stops there instead of trailing off.  A cut that would leave a
+    preposition or a conjunction hanging is pulled back a word.
     """
     t = _collapse(text)
     if not t:
@@ -92,7 +112,13 @@ def _cap(text: str, max_chars: int = HOOK_MAX_CHARS, max_words: int = HOOK_MAX_W
             t = window[: boundary + 1].strip()
         else:
             t = window.rsplit(" ", 1)[0].rstrip(",;:-")
+            t = _drop_dangling(t)
             t = t.rstrip(".") + "…"
+    else:
+        # Even an uncut hook can end on a preposition.
+        cleaned = _drop_dangling(t)
+        if cleaned != t:
+            t = _ensure_stop(cleaned)
     return t
 
 

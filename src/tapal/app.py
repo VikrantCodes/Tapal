@@ -23,6 +23,8 @@ from __future__ import annotations
 import html
 import math
 import os
+
+import pandas as pd
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -499,13 +501,15 @@ def _inject_css(theme: Theme) -> None:
           font-size: .6rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase;
         }}
         .tp-when {{ margin-left: auto; font-size: .66rem; color: {theme.muted}; font-variant-numeric: tabular-nums; }}
-        .tp-title {{
+        /* Scoped to .stApp so it wins against the blanket ".stApp p" rule
+           above, which would otherwise mute the headline. */
+        .stApp .tp-title {{
           margin: 0 0 .35rem; font-size: .98rem; font-weight: 600;
           line-height: 1.34; color: {theme.text}; letter-spacing: -0.01em;
         }}
         .tp-title a {{ color: inherit; text-decoration: none; }}
         .tp-title a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
-        .tp-hook {{
+        .stApp .tp-hook {{
           margin: 0 0 .5rem; font-size: .85rem; line-height: 1.5;
           color: {theme.muted}; font-style: italic;
           padding-left: .55rem; border-left: 1px solid {theme.border};
@@ -518,6 +522,14 @@ def _inject_css(theme: Theme) -> None:
           font-size: .66rem; color: {theme.muted};
         }}
         .tp-chip.live {{ background: {theme.text}; border-color: {theme.text}; color: {theme.bg}; }}
+        /* A story with no pin: metadata, so it is a label and not a button. */
+        .tp-nomap {{
+          display: flex; align-items: center; justify-content: center;
+          height: 38px; padding: 0 .5rem; border-radius: 9px;
+          border: 1px dashed {theme.border};
+          color: {theme.muted}; font-size: .78rem; font-weight: 600;
+          background: transparent; cursor: default;
+        }}
 
         /* ---------- segmented theme control ---------- */
         [data-testid="stSegmentedControl"], [data-testid="stButtonGroup"] {{
@@ -717,8 +729,8 @@ def _inject_css(theme: Theme) -> None:
           transition: background .16s, transform .16s cubic-bezier(.22,.61,.36,1);
         }}
         .tp-brief-item:hover {{ background: {theme.surface_alt}; transform: translateX(5px); }}
-        .tp-brief-item b {{ display: block; font-size: .88rem; color: {theme.text}; line-height: 1.36; font-weight: 500; }}
-        .tp-brief-item i {{ display: block; font-style: italic; font-size: .78rem; color: {theme.muted}; margin-top: .12rem; }}
+        .stApp .tp-brief-item b {{ display: block; font-size: .88rem; color: {theme.text}; line-height: 1.36; font-weight: 500; }}
+        .stApp .tp-brief-item i {{ display: block; font-style: italic; font-size: .78rem; color: {theme.muted}; margin-top: .12rem; }}
         .tp-brief-item small {{ color: {theme.muted}; font-size: .66rem; }}
 
         /* ---------- legend (outside the map) ---------- */
@@ -1139,11 +1151,13 @@ def _show_more() -> None:
     ) + 12
 
 
-def _render_filter_chips(shown: int, total: int, snapshot: dict) -> None:
+def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
+                         snapshot: dict) -> None:
     """The result count, the corpus facts and the active filter chips.
 
-    The counts all come from the same snapshot, so the number in the header,
-    the number here and the number of pins on the map cannot disagree.
+    Every number here describes the same set: the filtered stories in
+    ``filtered``, against the local corpus of ``total``.  The map pins and
+    the cards are built from that same frame, so the figures cannot disagree.
     """
     overview = snapshot["overview"]
     chips = _active_filters()
@@ -1156,15 +1170,30 @@ def _render_filter_chips(shown: int, total: int, snapshot: dict) -> None:
         f"{extra}</div>",
         unsafe_allow_html=True,
     )
+
+    # The facts describe the filtered view, with the corpus totals beside it.
+    places = int(filtered["locality"].nunique()) if not filtered.empty else 0
+    sources = int(filtered["source"].nunique()) if not filtered.empty else 0
+    located = 0
+    if not filtered.empty:
+        located = int(
+            sum(
+                1 for lat, lon in zip(filtered["lat"], filtered["lon"])
+                if not _is_missing(lat) and not _is_missing(lon)
+            )
+        )
+    coverage = round(located / len(filtered) * 100) if len(filtered) else 0
+    updated = ""
+    if not filtered.empty and filtered["published"].notna().any():
+        updated = str(filtered["published"].max())[:16].replace("T", " ")
     facts = (
         f'<div class="tp-count" style="margin-top:-.25rem">'
         f"Corpus: <b>{overview['total']:,}</b> stories "
         f"(<b>{overview['local']:,}</b> local) · "
-        f"<b>{overview['sources']:,}</b> sources · "
-        f"<b>{overview['localities']:,}</b> places · "
-        f"<b>{overview['local_geocoded_pct']:.0f}%</b> of local geocoded"
-        + (f" · updated {overview['latest'][:16].replace('T', ' ')}"
-           if overview.get("latest") else "")
+        f"filtered: <b>{sources:,}</b> sources · "
+        f"<b>{places:,}</b> places · "
+        f"<b>{coverage}%</b> geocoded"
+        + (f" · updated {updated}" if updated else "")
         + "</div>"
     )
     st.markdown(facts, unsafe_allow_html=True)
@@ -1198,6 +1227,7 @@ def _render_sidebar(places) -> None:
             "Category", options=[c for c in CATEGORIES if c in cats], key="category",
             format_func=lambda c: f"{CATEGORY_ICON.get(c, '○')}  {c.replace('_', ' ').title()}",
         )
+        _render_legend()
         st.multiselect("District", options=dists, key="district")
         st.multiselect("Taluka", options=talukas, key="taluka")
         st.multiselect(
@@ -1373,10 +1403,12 @@ def _story_card(a) -> None:
                 ):
                     _select_article(a["id"], loc)
             else:
-                # Nothing to show on the map, so do not offer it.
-                st.button(
-                    "No map pin", key=f"map_{a['id']}", width="stretch",
-                    disabled=True, help="This story is not pinned to a place",
+                # Nothing to show on the map.  This is metadata, not an
+                # action, so it is a label rather than a button.
+                st.markdown(
+                    '<div class="tp-nomap" title="This story is not pinned '
+                    'to a place">No map pin</div>',
+                    unsafe_allow_html=True,
                 )
         with c2:
             if st.button("Read story", key=f"read_{a['id']}", width="stretch"):
@@ -1493,7 +1525,12 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level,
 
 
 def _render_legend() -> None:
-    """The category legend, drawn outside the map so it never covers water."""
+    """The category key.
+
+    It lives in the sidebar, beside the category filter, so the map area
+    holds only geographic labels.  A region name on the map (GOA, ARABIAN
+    SEA) can then never be mistaken for a filter control.
+    """
     palette = category_colours(_theme().name == "dark")
     items = "".join(
         f'<span class="tp-legend-item">'
@@ -1501,8 +1538,8 @@ def _render_legend() -> None:
         for cat, colour in palette.items()
     )
     st.markdown(
-        f'<div class="tp-panel" style="padding:.55rem .8rem;margin-bottom:.55rem">'
-        f'<div class="tp-label" style="margin-bottom:.35rem">Category</div>'
+        f'<div class="tp-panel" style="padding:.55rem .7rem;margin-top:.5rem">'
+        f'<div class="tp-label" style="margin-bottom:.35rem">Pin colour</div>'
         f'<div class="tp-legend">{items}</div></div>',
         unsafe_allow_html=True,
     )
@@ -1662,7 +1699,6 @@ def main() -> None:
             # The keyed container lets the CSS give the map its own pane,
             # so the page never scrolls: only the dispatch list moves.
             with st.container(key="tp_map_pane"):
-                _render_legend()
                 event = st.plotly_chart(
                     fig, on_select="rerun", key="goamap", selection_mode="points",
                     width="stretch",
@@ -1707,7 +1743,7 @@ def main() -> None:
             # stays exactly where it is.
             with st.container(key="tp_feed_pane"):
                 selected = st.session_state.selected_locality
-                _render_filter_chips(len(df), total_local, snapshot)
+                _render_filter_chips(len(df), total_local, df, snapshot)
                 if selected:
                     place = place_by_name(selected, places)
                     st.markdown(

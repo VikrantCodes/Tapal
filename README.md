@@ -134,7 +134,8 @@ model, endpoint and API key.
 
 The map's controls - zoom in, zoom out, reset and a single **Pulse** toggle - float
 over the canvas and run entirely in the browser, so exploring the map never reloads
-the page.
+the page. Pulse is a mild glow around the selected pin: it never moves the viewport,
+so your zoom and pan stay exactly where you put them.
 
 Under the header runs a thin headline strip with the latest stories, the newest one
 marked once. It holds one copy of the headlines and is scrolled by script, so a screen
@@ -164,6 +165,8 @@ Four tabs:
   top headline). Click a pin to dispatch its stories. Above the map sit **Zoom in**,
   **Zoom out**, **Reset map** and a single **Pulse** toggle, floating transparently
   over the canvas; all four run in the browser, so the map never reloads the page.
+  Pulse is a soft shimmer around the selected pin and never touches the viewport, so
+  a manual zoom is never overridden.
   The labels reveal themselves as you zoom: the state at full zoom, then the two
   districts, then the twelve talukas, and finally the towns and localities when an
   area is focused. A label is a box sized to its text, so the boxes never overlap and
@@ -361,7 +364,7 @@ Two things decide whether a story belongs on the map.
 **Geocoding.** `data/places.json` holds **100 curated places** - towns, beaches, the
 twelve talukas, both districts, constituencies and landmarks such as Mandovi Bridge,
 the Goa Assembly, Fatorda, Mollem, Sancoale, Santa Cruz, Aldona and Surla - and
-`data/places_villages.json` adds **362 villages**. A dateline such as
+`data/places_villages.json` adds **362 villages**, for **419** places in all. A dateline such as
 `NT Reporter Panaji` resolves to its place when the text names no other location,
 because the newsroom's dateline is a statement of where the story happened.
 

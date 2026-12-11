@@ -129,6 +129,13 @@ rather than as points. A label blocked by a pin or another label is nudged aside
 wider search, never dropped, so no place disappears. Coincident pins are spread apart
 so none hides another.
 
+## The pulse
+The pulse is a mild glow around the selected pin: the halo grows by a third and
+fades, once every 1.8 seconds. It is driven by the bridge with `Plotly.restyle`,
+which touches the marker and nothing else - a `Plotly.animate` call resets the axes
+and would throw away the view the user had chosen. The camera is therefore strictly
+the user's, and only an explicit "Show on map" moves it.
+
 ## The client-side bridge
 `bridge.py` holds the script that runs in a same-origin iframe. It is installed once
 on the parent window and refreshed after each rerun, so it survives a Streamlit

@@ -274,3 +274,28 @@
 - [x] T189 The "Clear selection" button had no click handler and did nothing
 - [x] T190 A place selection was counted as a filter, although it does not
   narrow the list
+
+## Polish pass: strokes, pulse and counters
+
+- [x] T191 The land extrusion stroked all nine slices, so the outline of Goa carried
+  nine overlapping borders. The slices are fill only now, with a single 0.7 px
+  hairline around the state
+- [x] T192 The coastline was a solid 2 px line in the opposite theme's pure
+  contrast. It is a soft glow plus a half-transparent hairline
+- [x] T193 The district and taluka boundaries are hairlines, and their widths and
+  colours are theme tokens so both palettes stay in step
+- [x] T194 The pulse grew the halo to nearly three times the pin, which read as a
+  zoom jump. It is a mild shimmer now, and it never touches the axes, so a manual
+  zoom is never overridden
+- [x] T195 A resize puts the ranges back, so the view survives the container
+  changing size
+- [x] T196 The dispatch count, the corpus line and the cards all describe the
+  same filtered frame
+- [x] T197 The "No map pin" indicator is a static label, not a disabled button
+- [x] T198 The category key moved into the sidebar, so the region labels on the
+  map are never mistaken for filter controls
+- [x] T199 A hook no longer ends on a dangling preposition, cut or not
+- [x] T200 The blanket ".stApp p" rule muted the headline; the primary text
+  colour now wins
+- [x] T201 The README, the design notes and the requirements were reconciled with
+  the implementation

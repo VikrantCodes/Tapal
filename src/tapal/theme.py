@@ -50,6 +50,14 @@ class Theme:
     pin_ring: str
     pin_select: str
     legend_bg: str
+    # --- map strokes ---
+    # The boundaries are drawn as hairlines, not as heavy outlines.  A pure
+    # black or pure white coastline reads as a cut-out on the opposite theme.
+    state_stroke: str
+    state_stroke_width: float
+    coast_width: float
+    district_width: float
+    taluka_width: float
 
     def css_variables(self) -> str:
         """The tokens as CSS custom properties."""
@@ -83,18 +91,23 @@ DARK = Theme(
     coast="#FFFFFF",
     land="#0A0A0A",
     land_top="#121212",
-    land_edge="#2A2A2A",
+    land_edge="#1C1C1C",
     context=("#070707", "#050505"),
     district=("#101010", "#0B0B0B"),
     taluka_fill="rgba(255,255,255,0.018)",
-    taluka_line="#242424",
-    district_line="#3C3C3C",
+    taluka_line="#1A1A1A",
+    district_line="#282828",
     label="#FFFFFF",
     label_dim="#7A7A7A",
     label_halo="#000000",
     pin_ring="#FFFFFF",
     pin_select="#FFFFFF",
     legend_bg="rgba(10,10,10,0.92)",
+    state_stroke="#333333",
+    state_stroke_width=0.7,
+    coast_width=1.0,
+    district_width=1.0,
+    taluka_width=0.7,
 )
 
 LIGHT = Theme(
@@ -114,18 +127,23 @@ LIGHT = Theme(
     coast="#000000",
     land="#F7F7F7",
     land_top="#FFFFFF",
-    land_edge="#C9C9C9",
+    land_edge="#DCDCDC",
     context=("#F1F1F1", "#F5F5F5"),
     district=("#FFFFFF", "#FAFAFA"),
     taluka_fill="rgba(0,0,0,0.012)",
-    taluka_line="#DCDCDC",
-    district_line="#B8B8B8",
+    taluka_line="#EAEAEA",
+    district_line="#D2D2D2",
     label="#000000",
     label_dim="#6B6B6B",
     label_halo="#FFFFFF",
     pin_ring="#000000",
     pin_select="#000000",
     legend_bg="rgba(255,255,255,0.94)",
+    state_stroke="#D0D0D0",
+    state_stroke_width=0.7,
+    coast_width=1.0,
+    district_width=1.0,
+    taluka_width=0.7,
 )
 
 THEMES = {"dark": DARK, "light": LIGHT}

@@ -123,6 +123,11 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - A synthetic record is marked as such on every surface that shows it.
 - A date-only publication is shown as a date, not as midnight.
 - The briefing and the pulse aggregates contain no off-topic wire copy.
+- The map outline is a hairline in both themes, and the pulse leaves the viewport exactly where the user put it.
+- The dispatch count, the corpus line and the cards describe the same filtered set.
+- A story with no pin shows a label, not an action.
+- The category key is in the sidebar, not on the map.
+- A headline is painted in the primary text colour in both themes.
 - No place is labelled twice on the map, and no two labels overlap.
 - Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
 - Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.

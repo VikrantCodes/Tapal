@@ -57,9 +57,11 @@ def test_the_sidebar_puts_filters_before_the_corpus_block():
     assert ">Filters<" in sidebar
     assert ">Corpus<" not in sidebar
     assert "Reset" in sidebar and "Scrape" in sidebar
-    # The facts and the count are together above the feed.
+    # The facts and the count are together above the feed, and they
+    # describe the filtered frame.
     assert "Corpus:" in SOURCE
-    assert "of local geocoded" in SOURCE
+    assert "filtered:" in SOURCE
+    assert "geocoded" in SOURCE
     assert "Showing <b>" in SOURCE
 
 
