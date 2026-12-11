@@ -119,7 +119,7 @@ CATEGORY_COLOURS = {
     "civic": "#a855f7",
     "weather": "#06b6d4",
     "politics": "#818cf8",
-    "economy": "#845ec2",
+    "economy": "#9f7aea",
     "environment": "#14b8a6",
     "culture_sports": "#f6bd60",
     "other": "#94a3b8",

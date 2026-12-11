@@ -217,3 +217,35 @@
 - [x] T165 `scripts/audit_ui.py`: a crawler that visits every tab in both themes and reports contrast, overflow, zero-size widgets and JavaScript errors
 - [x] T166 The audit's own colour parser read `rgb(0,0,0)` as transparent and produced 140 false findings
 - [x] T167 The bridge is versioned by a hash of its source and replaces itself when the code changes
+
+## Second crawl: navigation, map geometry and data integrity
+
+- [x] T168 The Ask tab dropped the statement's parameters, so every query with a
+  placeholder failed with a SQLite binding error. The parameters are passed
+  through, and the LLM path binds its placeholders from the question
+- [x] T169 The placeholder count is checked before the statement runs, and the
+  dashboard falls back to the semantic search when the SQL cannot run
+- [x] T170 The map was sized by a number carried in the URL. The browser
+  updated the query string but the server never saw it, so the map stayed short
+  for ever. The chart is sized by CSS now and the URL parameter is ignored
+- [x] T171 Map labels were drawn twice - once as a halo and once as the text -
+  so the map read "GOA GOA". The halo is a CSS stroke now
+- [x] T172 "GOA" overlapped "SOUTH GOA": the levels were placed independently.
+  They are placed in order now, each avoiding the ones before it
+- [x] T173 "ARABIAN SEA" was cut in half at the left edge. It moved inside the
+  frame and the labels are no longer clipped by the axis
+- [x] T174 The districts appeared at every zoom. They join in as the map zooms,
+  so a full view shows just Goa
+- [x] T175 The corpus numbers were in the sidebar and the header, and did not
+  agree with the feed. They now live with the feed and count the same stories
+- [x] T176 The feed showed twelve cards with no way to reach the rest. A "Show
+  more" button was added
+- [x] T177 Statewide stories sat in a separate panel with no summary and no
+  actions. They are in the feed now, with the full card shape and an explicit
+  "No pin" badge
+- [x] T178 A summary could end mid-sentence. A hook now stops at a sentence
+  boundary where it can
+- [x] T179 The theme option had no programmatic state. It carries aria-pressed
+  now, and the trigger names the mode it is in
+- [x] T180 The ticker cut headlines mid-character at the edges. The fade is
+  wider now

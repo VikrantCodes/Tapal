@@ -694,16 +694,8 @@ def goa_map_figure(
     for level, items in placed.items():
         if not items:
             continue
-        # A dark halo under each label keeps it readable over land and sea.
-        fig.add_trace(go.Scatter(
-            x=[x + 0.005 for x, _y, _t, _pr in items],
-            y=[y + 0.005 for x, _y, _t, _pr in items],
-            mode="text", text=[t for _x, _y, t, _pr in items],
-            textposition="middle center",
-            textfont=dict(color=theme.label_halo, size=11),
-            hoverinfo="skip", showlegend=False,
-            meta={"lod": level},
-        ))
+        # The halo is a CSS stroke on the text, not a second copy of every
+        # label: drawing it twice made the map read "GOA GOA".
         styles: dict[tuple[str, int], list[tuple[float, float, str]]] = {}
         for x, y, text, priority in items:
             selected = text == selected_locality

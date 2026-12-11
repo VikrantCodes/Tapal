@@ -46,12 +46,21 @@ def test_the_corpus_summary_appears_once():
 
 
 def test_the_sidebar_puts_filters_before_the_corpus_block():
+    """The corpus facts belong with the feed, not the sidebar.
+
+    They used to appear in both the sidebar and the header, so the same
+    numbers were shown twice.  The sidebar now holds only the filters, and
+    the facts are rendered above the dispatch list.
+    """
     sidebar = SOURCE[SOURCE.index("def _render_sidebar("):]
     sidebar = sidebar[:sidebar.index("def _render_insights")]
-    filters_at = sidebar.index(">Filters<")
-    corpus_at = sidebar.index(">Corpus<")
-    assert filters_at < corpus_at
+    assert ">Filters<" in sidebar
+    assert ">Corpus<" not in sidebar
     assert "Reset" in sidebar and "Scrape" in sidebar
+    # The facts and the count are together above the feed.
+    assert "Corpus:" in SOURCE
+    assert "of local geocoded" in SOURCE
+    assert "Showing <b>" in SOURCE
 
 
 # ------------------------------------------------------------------- theme

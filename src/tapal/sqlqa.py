@@ -216,6 +216,7 @@ def run_sql(sql: str, params: tuple[Any, ...] = (), db_path: str | None = None
     """Execute a parameterised SELECT-only query; returns (columns, rows)."""
     if not is_select_only(sql):
         raise ValueError("Only a single read-only SELECT statement is allowed")
+    validate_bindings(sql, params)
     conn = connect_readonly(db_path)
     try:
         cur = conn.execute(sql, params)
@@ -224,6 +225,71 @@ def run_sql(sql: str, params: tuple[Any, ...] = (), db_path: str | None = None
     finally:
         conn.close()
     return columns, rows
+
+
+def count_placeholders(sql: str) -> int:
+    """How many parameters a statement expects."""
+    return _strip_comments(sql).count("?")
+
+
+def validate_bindings(sql: str, params: tuple[Any, ...]) -> None:
+    """Check the parameter count before running, with a readable message.
+
+    SQLite's own error for this is cryptic ("Incorrect number of bindings
+    supplied"), so the check is done here instead.
+    """
+    expected = count_placeholders(sql)
+    if expected != len(params):
+        raise ValueError(
+            f"The generated query expects {expected} parameter(s) but "
+            f"{len(params)} were supplied. Please rephrase the question."
+        )
+
+
+# The columns a placeholder can be bound to, and where the value comes from.
+_BINDABLE = (
+    ("category", "category"),
+    ("taluka", "taluka"),
+    ("district", "district"),
+    ("locality", "locality"),
+    ("source", "source"),
+)
+
+
+def bind_params(sql: str, question: str) -> tuple[Any, ...]:
+    """Bind the values a statement asks for, in the order it asks for them.
+
+    The LLM is shown examples with ``?`` placeholders, so the SQL it returns
+    needs values attached.  Each placeholder is matched to the column it is
+    compared against, and that column's value comes from the question.
+    """
+    detected = _detect(question)
+    params: list[Any] = []
+    # Find every "column = ?" comparison, in the order it appears.
+    pattern = re.compile(
+        r"\b(" + "|".join(c for c, _ in _BINDABLE) + r")\s*=\s*\?",
+        re.I,
+    )
+    for match in pattern.finditer(_strip_comments(sql)):
+        column = match.group(1).lower()
+        value = detected.get(column)
+        if value is None:
+            raise ValueError(
+                f"The generated query filters on '{column}', which the question "
+                "does not name. Please rephrase it."
+            )
+        params.append(value)
+    return tuple(params)
+
+
+def _bind_or_fail(sql: str, question: str) -> tuple[Any, ...]:
+    """Bind the parameters for a generated statement, or explain why not."""
+    expected = count_placeholders(sql)
+    if expected == 0:
+        return ()
+    params = bind_params(sql, question)
+    validate_bindings(sql, params)
+    return params
 
 
 def extract_sql(text: str) -> str:
@@ -247,18 +313,20 @@ def extract_sql(text: str) -> str:
     return cand.strip()
 
 
-def generate_sql(question: str, chat_completion=None) -> tuple[str, str]:
-    """Return (sql, path) where path is 'template' or 'llm'.
+def generate_sql(question: str, chat_completion=None) -> tuple[str, tuple[Any, ...], str]:
+    """Return (sql, params, path) where path is 'template' or 'llm'.
 
-    Templates are tried first.  On failure the LLM is called with the schema,
-    allowed values and few-shot examples, with one repair retry that includes
-    the error message.
+    Templates are tried first and come with their parameters attached.  The
+    LLM is used only when no template matches; its SQL is shown examples
+    with ``?`` placeholders, so the values are bound from the question
+    before the statement is run.  One repair retry includes the error.
     """
     global last_path
     templ = template_sql(question)
     if templ is not None:
         last_path = "template"
         sql, params = templ
+        validate_bindings(sql, params)
         return sql, params, "template"
 
     last_path = "llm"
@@ -275,8 +343,9 @@ def generate_sql(question: str, chat_completion=None) -> tuple[str, str]:
 
     if not is_select_only(sql):
         raise ValueError(f"Generated SQL failed the safety guard: {sql}")
+    params = _bind_or_fail(sql, question)
     try:
-        run_sql(sql)
+        run_sql(sql, params)
     except sqlite3.OperationalError as exc:  # noqa: BLE001
         if "unable to open" in str(exc) or "cannot open" in str(exc):
             pass  # DB not created yet; trust the guard
@@ -294,11 +363,12 @@ def generate_sql(question: str, chat_completion=None) -> tuple[str, str]:
         sql = extract_sql(text2)
         if not is_select_only(sql):
             raise ValueError(f"Generated SQL failed the safety guard: {sql}")
+        params = _bind_or_fail(sql, question)
         try:
-            run_sql(sql)
+            run_sql(sql, params)
         except sqlite3.OperationalError as exc2:  # noqa: BLE001
             if "unable to open" in str(exc2) or "cannot open" in str(exc2):
                 pass
             else:
                 raise ValueError(f"Generated SQL failed to execute: {exc2}")
-    return sql, (), "llm"
+    return sql, params, "llm"

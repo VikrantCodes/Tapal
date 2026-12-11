@@ -89,6 +89,15 @@ once. Streamlit's own header, toolbar and decoration are hidden and every input,
 dropdown, popover, button and dataframe is restyled, so no white bar or beige box
 survives in dark mode.
 
+## Asking the database
+`sqlqa` builds a parameterised statement and returns the parameters with it.
+Every statement is checked against the SELECT-only guard, and the placeholder
+count is compared with the number of parameters before it runs, so a mismatch
+produces a readable message rather than SQLite's "Incorrect number of bindings
+supplied". The LLM path binds its placeholders from the question in the order
+the statement compares the columns, and the dashboard falls back to the
+semantic search if the SQL cannot run.
+
 ## Insights
 `insights.py` answers dashboard questions with plain SQL only: `overview`, `hotspots`,
 `category_mix`, `timeline` (7-day), `source_health`, `locality_board`, `sentiment_split`, and
@@ -132,11 +141,14 @@ Two rules keep it safe:
 * **Never move a node Streamlit owns.** Streamlit reconciles the tree on the next
   run, so a node moved into another container is lost. The map controls are
   positioned with absolute positioning, not moved.
-* **Never resize a live figure.** A `Plotly.relayout` makes Streamlit re-render
-  the chart at its original height, which resizes it again - a loop. The browser
-  reports the height it needs through a query parameter and the app builds the
-  chart to fit. `Plotly.restyle` is safe and is used for the label levels and the
-  pulse.
+* **Never carry a height that can go stale.** A `Plotly.relayout` makes
+  Streamlit re-render the chart at its original height, which resizes it again -
+  a loop. Reporting the height through the URL failed in a different way: the
+  browser updated the query string but the server never saw it, so the map
+  stayed short for ever. The chart is therefore sized by CSS and Plotly simply
+  draws into its container; `Plotly.Plots.resize` redraws it when the pane
+  changes and does not make Streamlit re-render. `Plotly.restyle` is used for
+  the label levels and the pulse.
 
 The bridge draws the toolbar icons as inline SVG, scrolls the headline ticker with
 a single copy of the headlines, handles the `/` and `Esc` shortcuts, switches the

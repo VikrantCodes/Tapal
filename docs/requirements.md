@@ -114,6 +114,11 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - The theme and settings buttons are clickable in both themes, and a collapsed sidebar can be reopened.
 - Every category colour clears 4.5:1 on its own theme's surface.
 - The map does not resize itself, the pulse can be stopped and started, and the map pane stays anchored while the feed scrolls.
+- The map fills its pane whatever the URL says, and follows a live window resize.
+- Every query on the Ask tab runs, including one whose SQL has a placeholder.
+- The feed count, the corpus line and the number of map pins agree.
+- Every story in the local corpus is reachable from the feed, and a story with no pin is labelled.
+- No map label is clipped by the canvas and no two labels overlap, at any viewport.
 - No place is labelled twice on the map, and no two labels overlap.
 - Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
 - Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.

@@ -412,8 +412,8 @@ def _inject_css(theme: Theme) -> None:
         .tp-marquee {{
           flex: 1; min-width: 0; overflow: hidden;
           /* Fade the edges so text never looks cut off. */
-          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
-          mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%);
         }}
         .tp-marquee-track {{
           display: inline-flex; gap: 2.4rem; white-space: nowrap;
@@ -606,6 +606,15 @@ def _inject_css(theme: Theme) -> None:
           height: calc(100vh - 248px);
           min-height: 440px;
         }}
+        /* The chart fills what is left of the map pane under the legend. */
+        .st-key-tp_map_pane {{
+          --tp-map-h: calc(100vh - 248px);
+        }}
+        .st-key-tp_map_pane .stPlotlyChart,
+        .st-key-tp_map_pane [data-testid="stPlotlyChart"] {{
+          height: calc(var(--tp-map-h) - 96px) !important;
+          min-height: 320px;
+        }}
         .st-key-tp_map_pane {{
           position: relative;
           overflow: hidden;
@@ -622,6 +631,15 @@ def _inject_css(theme: Theme) -> None:
           background: {theme.border_strong}; border-radius: 99px;
         }}
         .st-key-tp_map_pane .js-plotly-plot {{ width: 100% !important; }}
+        /* The map labels get an outline instead of a second copy of the
+           text, so nothing is drawn twice and it stays readable over both
+           land and water. */
+        .js-plotly-plot text {{
+          paint-order: stroke !important;
+          stroke: {theme.label_halo} !important;
+          stroke-width: 2.4px !important;
+          stroke-linejoin: round !important;
+        }}
 
         /* ---------- active filter chips ---------- */
         .tp-count {{
@@ -714,7 +732,7 @@ def _render_headline_strip(headlines: list[str]) -> None:
     st.markdown(
         f"""
         <div class="tp-strip">
-          <span class="tp-strip-label"><i></i>Latest</span>
+          <span class="tp-strip-label"><i></i>Live</span>
           <div class="tp-marquee"><div class="tp-marquee-track">{items}</div></div>
         </div>
         """,
@@ -735,7 +753,7 @@ def _render_map_controls() -> None:
           <span class="tp-mapctl-label">Map</span>
           <button class="tp-mapctl" data-mapctl="zin" title="Zoom in">+</button>
           <button class="tp-mapctl" data-mapctl="zout" title="Zoom out">&minus;</button>
-          <button class="tp-mapctl wide" data-mapctl="reset" title="Reset the view">Reset</button>
+          <button class="tp-mapctl wide" data-mapctl="reset" title="Reset the view">Reset view</button>
           <button class="tp-mapctl wide" data-mapctl="pulse" data-state="on">Pulse: On</button>
         </div>
         """,
@@ -1085,14 +1103,49 @@ def _clear_filter(kind: str, value: str) -> None:
     st.rerun()
 
 
-def _render_filter_chips(shown: int, total: int) -> None:
-    """The active filter chips and the result count above the feed."""
+def _clear_locality() -> None:
+    """Drop the selected place and reset the map view."""
+    st.session_state.selected_locality = None
+    st.session_state.selected_article_id = None
+    st.session_state.zoom_level = "state"
+
+
+def _show_more() -> None:
+    """Grow the feed by a page."""
+    st.session_state["feed_page_size"] = int(
+        st.session_state.get("feed_page_size", 12)
+    ) + 12
+
+
+def _render_filter_chips(shown: int, total: int, snapshot: dict) -> None:
+    """The result count, the corpus facts and the active filter chips.
+
+    The counts all come from the same snapshot, so the number in the header,
+    the number here and the number of pins on the map cannot disagree.
+    """
+    overview = snapshot["overview"]
     chips = _active_filters()
-    extra = f" · {len(chips)} filter(s) active" if chips else ""
+    # A chosen place is a selection, not a filter: it does not narrow the
+    # list, so it is not counted as one.
+    narrowing = [c for c in chips if c[0] != "locality"]
+    extra = f" · {len(narrowing)} filter(s) active" if narrowing else ""
     st.markdown(
-        f'<div class="tp-count">Showing <b>{shown}</b> of {total} dispatches{extra}</div>',
+        f'<div class="tp-count">Showing <b>{shown}</b> of {total} dispatches'
+        f"{extra}</div>",
         unsafe_allow_html=True,
     )
+    facts = (
+        f'<div class="tp-count" style="margin-top:-.25rem">'
+        f"Corpus: <b>{overview['total']:,}</b> stories "
+        f"(<b>{overview['local']:,}</b> local) · "
+        f"<b>{overview['sources']:,}</b> sources · "
+        f"<b>{overview['localities']:,}</b> places · "
+        f"<b>{overview['local_geocoded_pct']:.0f}%</b> of local geocoded"
+        + (f" · updated {overview['latest'][:16].replace('T', ' ')}"
+           if overview.get("latest") else "")
+        + "</div>"
+    )
+    st.markdown(facts, unsafe_allow_html=True)
     if not chips:
         return
     columns = st.columns(min(len(chips), 4))
@@ -1157,8 +1210,6 @@ def _render_sidebar(places) -> None:
                 _run_scrape()
 
         st.divider()
-        st.markdown('<div class="tp-label">Corpus</div>', unsafe_allow_html=True)
-        _render_corpus_metrics(insights.dashboard_snapshot())
         st.caption(DISCLAIMER)
 
 
@@ -1217,6 +1268,13 @@ def _story_card(a) -> None:
         if str(a.get("title") or "").lower().startswith("demo:")
         else ""
     )
+    # A story with no coordinates is statewide: say so rather than inventing
+    # a location for it.
+    has_pin = a.get("lat") is not None and a.get("lon") is not None
+    place_label = (
+        f"📍 {_esc(loc)}" if has_pin else f"🌐 {_esc(loc)} · statewide"
+    )
+    no_pin = "" if has_pin else '<span class="tp-chip">No pin</span>' 
 
     with st.container():
         st.markdown(
@@ -1233,7 +1291,8 @@ def _story_card(a) -> None:
               {f'<p class="tp-hook">{hook}</p>' if hook else ''}
               <div class="tp-foot">
                 <span class="tp-chip">{source}</span>
-                <span class="tp-chip">📍 {_esc(loc)}</span>
+                <span class="tp-chip">{place_label}</span>
+                {no_pin}
                 {demo_tag}
                 {'<span class="tp-chip live">● On the map</span>' if active else ''}
               </div>
@@ -1272,27 +1331,6 @@ def _select_article(article_id, locality: str | None) -> None:
 
 
 # --------------------------------------------------------------- map figure
-
-
-def _map_height() -> int:
-    """The height the map should be, in pixels.
-
-    The browser knows how much room the map has; it reports that through a
-    cookie and asks for a re-run.  The chart is then built at exactly that
-    height, so the client side never has to resize a live Plotly figure -
-    and a resize would make Streamlit re-render the chart, which would
-    resize it again, in a loop.
-    """
-    raw = ""
-    try:
-        raw = st.query_params.get("tapal_vh", "")
-    except Exception:  # noqa: BLE001
-        raw = ""
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return 660
-    return max(320, min(1200, value))
 
 
 def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level,
@@ -1352,7 +1390,10 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level,
         place_lat, place_lon, highlighted_taluka, selected_locality,
         place_details=place_details, dark_mode=dark_mode,
     )
-    fig.update_layout(height=_map_height())
+    # The chart fills the pane: the height comes from CSS and Plotly simply
+    # draws into its container.  A number baked into the figure went stale
+    # whenever the pane changed, which left the map short.
+    fig.update_layout(autosize=True, height=None)
 
     if selected_locality and zoom_level in ("taluka", "village"):
         place = place_by_name(selected_locality, places)
@@ -1559,10 +1600,7 @@ def main() -> None:
                 # Rendered after the chart so the bridge can float it over
                 # the canvas without moving any node Streamlit owns.
                 _render_map_controls()
-                # The bridge clicks this when the viewport changes, so the
-                # chart can be rebuilt at the new height.
-                with st.container(key="tp_map_resize"):
-                    st.button("Resize map", key="map_resize_btn")
+
             if event and event.selection:
                 points = event.selection.get("points", [])
                 if points:
@@ -1598,7 +1636,7 @@ def main() -> None:
             # stays exactly where it is.
             with st.container(key="tp_feed_pane"):
                 selected = st.session_state.selected_locality
-                _render_filter_chips(len(df), total_local)
+                _render_filter_chips(len(df), total_local, snapshot)
                 if selected:
                     place = place_by_name(selected, places)
                     st.markdown(
@@ -1628,13 +1666,15 @@ def main() -> None:
                         st.button(
                             "Clear selection", key="clear_sel", width="stretch",
                             help="Clear the selected place (Esc)",
+                            on_click=_clear_locality,
                         )
                 else:
                     st.markdown(
                         '<div class="tp-label">Latest dispatches</div>',
                         unsafe_allow_html=True,
                     )
-                    latest = df[df["locality"] != "Goa-wide"].head(12)
+                    page_size = st.session_state.get("feed_page_size", 12)
+                    latest = df.head(page_size)
                     if latest.empty:
                         if total_local == 0:
                             st.markdown(
@@ -1651,26 +1691,15 @@ def main() -> None:
                             )
                     for _, article in latest.iterrows():
                         _story_card(article)
-
-                goa_wide = df[df["locality"] == "Goa-wide"]
-                if not goa_wide.empty:
-                    st.markdown(
-                        '<div class="tp-panel" style="margin-top:.7rem">'
-                        '<div class="tp-label">Statewide</div>'
-                        '<div style="display:grid;'
-                        'grid-template-columns:repeat(auto-fit,minmax(250px,1fr));'
-                        'gap:.3rem">'
-                        + "".join(
-                            f'<a class="tp-brief-item" '
-                            f'href="{_esc(article["link"])}" target="_blank">'
-                            f'<b>{_esc(article["title"])}</b>'
-                            f'<small>{_esc(article.get("source") or "")} · '
-                            f'{_esc(article.get("published") or "")}</small></a>'
-                            for _, article in goa_wide.head(9).iterrows()
+                    remaining = len(df) - len(latest)
+                    if remaining > 0:
+                        st.button(
+                            f"Show more ({remaining} remaining)",
+                            key="show_more",
+                            width="stretch",
+                            on_click=_show_more,
                         )
-                        + '</div></div>',
-                        unsafe_allow_html=True,
-                    )
+
 
     with tab_brief:
         _render_briefing()
@@ -1740,12 +1769,16 @@ def main() -> None:
                 unsafe_allow_html=True,
             )
             if route in ("sql", "both"):
+                sql_failed = False
                 try:
-                    sql, _params, _path = sqlqa.generate_sql(question)
+                    sql, params, path = sqlqa.generate_sql(question)
                     if not sqlqa.is_select_only(sql):
                         st.error("Generated query failed the safety guard and was not run.")
+                        sql_failed = True
                     else:
-                        columns, rows = sqlqa.run_sql(sql)
+                        # The parameters come with the statement; without
+                        # them SQLite reports a cryptic binding error.
+                        columns, rows = sqlqa.run_sql(sql, params)
                         st.code(sql, language="sql")
                         if rows:
                             st.dataframe(
@@ -1756,6 +1789,12 @@ def main() -> None:
                             st.write("No results.")
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"SQL path failed: {exc}")
+                    sql_failed = True
+                if sql_failed and route == "sql":
+                    # Fall back to the semantic search rather than leaving
+                    # the user with nothing.
+                    st.info("Falling back to a search of the article index.")
+                    route = "rag"
             if route in ("rag", "both"):
                 if not index.chroma_available():
                     st.info(

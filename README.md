@@ -149,7 +149,7 @@ update.
 
 | | |
 |---|---|
-| **Scroll** | The map stays anchored and only the dispatch list scrolls; the page itself does not move in the map view. |
+| **Scroll** | The map stays anchored and only the dispatch list scrolls; the page itself does not move in the map view. The chart fills its pane at any window size. |
 | **Filter** | Every active filter appears as a removable chip above the feed, with a "Showing X of Y dispatches" count. |
 | **Map ↔ feed** | Hover or scroll a card and its pin lights up. Click a pin to select it and zoom in; click a taluka or district to filter by it. |
 | **Labels** | Zoom out for Goa and the two districts, in for the talukas, further in for the towns and localities. |
@@ -173,7 +173,8 @@ Four tabs:
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
 - **Ask** — routed questions answered with SQL (with the generated query shown) and/or
-  semantic search over the article index.
+  semantic search over the article index. The provider and model can be switched here,
+  and a query that cannot run falls back to the search instead of failing.
 
 **Hover or scroll the feed** and the matching pin lights up on the map. That runs
 entirely in the browser, so it never interrupts with a page reload.

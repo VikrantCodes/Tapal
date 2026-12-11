@@ -52,18 +52,19 @@ def test_the_map_pane_is_the_height_of_the_viewport():
     assert "overflow-y: auto" in APP
 
 
-def test_the_map_height_is_reported_by_the_browser():
-    """The chart is built at the right height instead of being resized.
+def test_the_map_height_is_not_carried_in_the_url():
+    """The chart is sized by CSS and Plotly draws into its container.
 
-    A live Plotly resize makes Streamlit re-render the chart at its original
-    height, which resizes it again - an endless loop.  The browser reports
-    the height through a query parameter and the app builds the chart to fit.
+    Reporting the height back to the server left a stale value in the URL:
+    the browser updated the query string but the server never saw it, so the
+    map stayed short for ever.  Sizing it in CSS removes the round trip.
     """
-    assert "tapal_vh" in APP
-    assert "tapal_vh" in BRIDGE
-    assert "st.query_params.get(\"tapal_vh\"" in APP
-    # The bridge must not resize a live figure.
-    assert "Plotly.relayout(plot, {height" not in BRIDGE
+    assert "tapal_vh" not in APP
+    assert "tapal_vh" not in BRIDGE
+    assert "autosize=True" in APP
+    assert "Plotly.Plots.resize" in BRIDGE
+    # The chart's height comes from the pane.
+    assert "--tp-map-h" in APP
 
 
 def test_the_pulse_has_its_own_trace():

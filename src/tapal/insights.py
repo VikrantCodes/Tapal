@@ -38,7 +38,11 @@ def overview(db_path: str | None = None) -> dict[str, Any]:
               COUNT(DISTINCT source) AS sources,
               COUNT(DISTINCT locality) AS localities,
               MAX(published) AS latest,
-              SUM(CASE WHEN summary_source = 'llm' THEN 1 ELSE 0 END) AS summarised
+              SUM(CASE WHEN summary_source = 'llm' THEN 1 ELSE 0 END) AS summarised,
+              SUM(CASE WHEN COALESCE(is_local, 1) = 1 THEN 1 ELSE 0 END) AS local,
+              SUM(CASE WHEN COALESCE(is_local, 1) = 1
+                       AND lat IS NOT NULL AND lon IS NOT NULL
+                       THEN 1 ELSE 0 END) AS local_located
             FROM articles
             """
         ).fetchone()
@@ -46,6 +50,10 @@ def overview(db_path: str | None = None) -> dict[str, Any]:
         conn.close()
     total = int(row[0] or 0)
     located = int(row[1] or 0)
+    # The corpus holds the off-topic wire copy too, so the local feed and the
+    # geocoding coverage are measured against the local stories alone.
+    local = int(row[6] or 0)
+    local_located = int(row[7] or 0)
     return {
         "total": total,
         "located": located,
@@ -54,6 +62,8 @@ def overview(db_path: str | None = None) -> dict[str, Any]:
         "localities": int(row[3] or 0),
         "latest": row[4] or "",
         "summarised": int(row[5] or 0),
+        "local": local,
+        "local_geocoded_pct": round(local_located / local * 100, 1) if local else 0.0,
     }
 
 

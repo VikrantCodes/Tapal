@@ -71,7 +71,12 @@ def _ensure_stop(text: str) -> str:
 
 
 def _cap(text: str, max_chars: int = HOOK_MAX_CHARS, max_words: int = HOOK_MAX_WORDS) -> str:
-    """Cap a hook by words first, then characters, on a word boundary."""
+    """Cap a hook by words first, then characters, on a word boundary.
+
+    A hook that is cut mid-sentence reads as broken, so a full sentence is
+    preferred: if the text has a sentence end inside the limit, the hook
+    stops there instead of trailing off.
+    """
     t = _collapse(text)
     if not t:
         return ""
@@ -80,8 +85,14 @@ def _cap(text: str, max_chars: int = HOOK_MAX_CHARS, max_words: int = HOOK_MAX_W
         t = " ".join(words[:max_words]).rstrip(",;:")
         t = _ensure_stop(t)
     if len(t) > max_chars:
-        t = t[:max_chars].rsplit(" ", 1)[0].rstrip(",;:-")
-        t = t.rstrip(".") + "…"
+        # Prefer a sentence boundary inside the limit.
+        window = t[:max_chars]
+        boundary = max(window.rfind(". "), window.rfind("! "), window.rfind("? "))
+        if boundary >= max_chars // 3:
+            t = window[: boundary + 1].strip()
+        else:
+            t = window.rsplit(" ", 1)[0].rstrip(",;:-")
+            t = t.rstrip(".") + "…"
     return t
 
 

@@ -164,18 +164,26 @@ TEMPLATE = r"""
       if (btn.dataset.tapalIcon === triggers[key]) return;
       btn.innerHTML = triggers[key];
       btn.dataset.tapalIcon = triggers[key];
-      btn.setAttribute(
-        "aria-label",
-        key === "tp_theme_popover" ? "Theme" : "Settings"
-      );
-      btn.setAttribute("title", key === "tp_theme_popover" ? "Theme" : "Settings");
+      // The theme button names the mode it is in, so the state is clear
+      // without opening the popover.
+      const label = key === "tp_theme_popover"
+        ? ("Theme: " + mode)
+        : "Settings";
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
     });
 
-    // The theme options: icon first, then the word.
+    // The theme options: icon first, then the word.  The chosen one is
+    // marked with aria-pressed so the state is readable by a screen reader.
     const options = {
       tp_theme_System: ICONS.system,
       tp_theme_Light: ICONS.light,
       tp_theme_Dark: ICONS.dark
+    };
+    const active = {
+      tp_theme_System: "System",
+      tp_theme_Light: "Light",
+      tp_theme_Dark: "Dark"
     };
     Object.keys(options).forEach(function (key) {
       const host = parentDoc.querySelector('.st-key-' + key);
@@ -184,9 +192,14 @@ TEMPLATE = r"""
       if (!btn) return;
       const label = (btn.innerText || "").trim();
       if (!label) return;
-      if (btn.dataset.tapalIcon === options[key]) return;
+      if (btn.dataset.tapalIcon === options[key]) {
+        // Keep the state in step even when the icon has not changed.
+        btn.setAttribute("aria-pressed", mode === active[key] ? "true" : "false");
+        return;
+      }
       btn.innerHTML = options[key] + '<span class="tp-btn-label">' + label + "</span>";
       btn.dataset.tapalIcon = options[key];
+      btn.setAttribute("aria-pressed", mode === active[key] ? "true" : "false");
     });
 
     // Filter chips are generated at run time, so they are matched by
@@ -202,16 +215,18 @@ TEMPLATE = r"""
       btn.setAttribute("aria-label", "Remove filter " + label.replace(/\s*×\s*$/, ""));
     });
 
-    // The clear buttons carry the cross only.
-    ["tp_search_clear", "tp_clear_selection"].forEach(function (key) {
-      const host = parentDoc.querySelector('.st-key-' + key);
-      if (!host) return;
-      const btn = host.querySelector("button");
-      if (!btn || btn.dataset.tapalIcon === ICONS.close) return;
-      btn.innerHTML = ICONS.close;
-      btn.dataset.tapalIcon = ICONS.close;
-      btn.setAttribute("aria-label", "Clear");
-    });
+    // The tiny search-clear button carries the cross.  The "Clear
+    // selection" button keeps its own label, which is already a good
+    // accessible name.
+    const searchClear = parentDoc.querySelector(".st-key-tp_search_clear");
+    if (searchClear) {
+      const btn = searchClear.querySelector("button");
+      if (btn && btn.dataset.tapalIcon !== ICONS.close) {
+        btn.innerHTML = ICONS.close;
+        btn.dataset.tapalIcon = ICONS.close;
+      }
+      if (btn) btn.setAttribute("aria-label", "Clear the search");
+    }
   }
 
   // ---- level of detail ----------------------------------------
@@ -231,7 +246,7 @@ TEMPLATE = r"""
       const fraction = span / full;
       const show = {
         state: true,
-        district: true,
+        district: fraction <= (bands.district || 0.85),
         taluka: fraction <= (bands.taluka || 0.55),
         detail: fraction <= (bands.detail || 0.24)
       };
@@ -323,34 +338,21 @@ TEMPLATE = r"""
     });
   }
 
-  // ---- report the map height --------------------------------
-  // The chart is built at exactly the height the pane needs, so the client
-  // side never resizes a live Plotly figure.  A resize would make Streamlit
-  // re-render the chart at its original height, which would resize it
-  // again - a loop.  Instead the height is reported through a query
-  // parameter and the hidden resize button asks the app for a re-run.
-  let reportedHeight = 0;
+  // ---- fit the chart to its pane -----------------------------
+  // The chart is sized by CSS and Plotly simply draws into its container.
+  // Nothing is reported back to the server, so there is no stale height to
+  // carry in the URL and no re-render loop.
+  let lastPlotHeight = 0;
 
   function fitMap() {
-    const pane = parentDoc.querySelector(".st-key-tp_map_pane");
     const plot = parentDoc.querySelector(".js-plotly-plot");
-    if (!pane || !plot) return;
-    const pr = pane.getBoundingClientRect();
-    if (!pr.height) return;
-    const legend = pane.querySelector(".tp-panel");
-    const legendH = legend ? legend.getBoundingClientRect().height + 8 : 0;
-    const target = Math.max(280, Math.round(pr.height - legendH - 10));
-    if (Math.abs(target - reportedHeight) < 12) return;
-    reportedHeight = target;
+    if (!plot) return;
+    const height = plot.clientHeight;
+    if (!height || Math.abs(height - lastPlotHeight) < 8) return;
+    lastPlotHeight = height;
     try {
-      const url = new URL(parentWin.location.href);
-      if (url.searchParams.get("tapal_vh") !== String(target)) {
-        url.searchParams.set("tapal_vh", String(target));
-        parentWin.history.replaceState(null, "", url.toString());
-      }
+      parentWin.Plotly.Plots.resize(plot);
     } catch (e) { /* ignore */ }
-    const button = parentDoc.querySelector('.st-key-tp_map_resize button');
-    if (button) button.click();
   }
 
   // ---- pulse ------------------------------------------------------
@@ -596,6 +598,7 @@ TEMPLATE = r"""
   refresh();
   parentWin.setInterval(refresh, 800);
   parentWin.addEventListener("resize", function () {
+    lastPlotHeight = 0;
     fitMap();
   });
 
