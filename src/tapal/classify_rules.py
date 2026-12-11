@@ -17,11 +17,16 @@ RULES: list[tuple[str, list[str]]] = [
     ("crime", ["police", "arrested", "murder", "theft", "stalking"]),
     ("accident", ["accident", "crash", "collision", "drown", "died"]),
     ("govt_scheme", ["scheme", "subsidy", "yojana", "notice", "tender", "policy"]),
-    ("civic", ["water", "power", "road", "garbage", "panchayat", "shutdown"]),
     ("tourism", ["beach", "shack", "tourist"]),
+    ("environment", ["wildlife", "tiger", "forest", "habitat", "wetland",
+                     "pollution", "emission", "sanctuary", "biodiversity",
+                     "plastic", "wildlife sanctuary", "wildlife census"]),
     ("weather", ["rain", "monsoon", "flood"]),
     ("politics", ["bjp", "congress", "mla", "election", "minister"]),
-    ("economy", ["bank", "cooperative", "business"]),
+    ("economy", ["bank", "cooperative", "business", "trade", "tariff", "export",
+                 "import", "gst", "market", "investment", "pact", "economy"]),
+    ("civic", ["water", "power", "road", "garbage", "panchayat", "shutdown",
+               "municipal", "corporation", "electricity", "supply"]),
     ("culture_sports", ["isl", "football", "cricket", "final", "tournament", "musical", "festival", "fair", "match", "cup"]),
 ]
 

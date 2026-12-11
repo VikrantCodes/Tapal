@@ -23,7 +23,9 @@ def briefing_payload(db_path: str | None = None, limit: int | None = None) -> di
                                    "items": [{"id", "title", "hook", "source",
                                               "when", "locality", "link"}]}]}
     """
-    df = get_articles(order_by="published DESC", db_path=db_path)
+    # The briefing is a local-news surface: off-topic wire copy is kept
+    # out of it.
+    df = get_articles(order_by="published DESC", db_path=db_path, local_only=True)
     if df.empty:
         return {"total": 0, "groups": []}
     if limit:

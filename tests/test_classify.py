@@ -66,6 +66,7 @@ def test_culture_sports_category():
 
 
 def test_rules_non_empty():
-    assert len(RULES) == 9
+    assert len(RULES) == 10
+    assert "environment" in {cat for cat, _ in RULES}
     assert all(cat and kws for cat, kws in RULES)
     assert "culture_sports" in {cat for cat, _ in RULES}

@@ -249,3 +249,28 @@
   now, and the trigger names the mode it is in
 - [x] T180 The ticker cut headlines mid-character at the edges. The fade is
   wider now
+
+## Third crawl: data integrity
+
+- [x] T181 A missing coordinate arrives as NaN, so every statewide story looked
+  pinned and offered a "Show on map" action that could not work. The check
+  handles NaN, and the action is replaced by a disabled "No map pin"
+- [x] T182 The card's markup was an indented markdown block, so Streamlit
+  rendered the badge and the "No pin" label as literal HTML. The markup is
+  assembled in Python now
+- [x] T183 A synthetic record was only recognised by a "Demo:" title, so one
+  row slipped through. The source is checked as well
+- [x] T184 A date-only publication was stored as midnight. The date is shown
+  as the date
+- [x] T185 The briefing and the pulse aggregates included the off-topic wire
+  copy. They are local-only now
+- [x] T186 A response without a charset header was decoded as Latin-1, which
+  turned curly quotes into mojibake. The fetchers ask for UTF-8
+- [x] T187 The disclaimer claimed every summary was AI generated when most
+  hooks are the source's own excerpt. It says which is which
+- [x] T188 The category rules had no vocabulary for wildlife or trade, so a
+  tiger escape was tagged crime and a trade pact politics. Both were added and
+  the affected rows re-tagged
+- [x] T189 The "Clear selection" button had no click handler and did nothing
+- [x] T190 A place selection was counted as a filter, although it does not
+  narrow the list

@@ -54,7 +54,8 @@ from tapal.store import (
 from tapal.theme import Theme, get_theme
 
 DISCLAIMER = (
-    "Summaries are AI generated and may be inaccurate. "
+    "Summaries are AI generated where available and may be inaccurate; "
+    "otherwise the text is taken from the source. "
     "Always check the source link before acting on any news."
 )
 
@@ -128,9 +129,30 @@ def _category_mark(cat: str | None) -> str:
     return CATEGORY_ICON.get(cat or "other", "○")
 
 
+def _has_time(published: str | None) -> bool:
+    """False when the source published a date but no time.
+
+    The government portal publishes dates only.  Storing midnight for them
+    invents a time that was never given, so those entries are shown as the
+    date alone.
+    """
+    if not published:
+        return False
+    # A date-only value is exactly "YYYY-MM-DD".  Anything longer carries a
+    # time, separated by a space or a "T".
+    return len(str(published).strip()) > 10
+
+
 def _relative_time(published: str | None) -> str:
     if not published:
         return ""
+    if not _has_time(published):
+        # A date with no time: show the day, not a fabricated midnight.
+        try:
+            dt = datetime.strptime(str(published)[:10], "%Y-%m-%d")
+            return dt.strftime("%d %b")
+        except Exception:
+            return str(published)[:10]
     try:
         dt = datetime.strptime(published, "%Y-%m-%d %H:%M:%S").replace(
             tzinfo=timezone.utc)
@@ -1246,6 +1268,33 @@ def _render_stat_rail(snapshot: dict) -> None:
     )
 
 
+def _is_missing(value) -> bool:
+    """True for a value that is absent, including pandas' NaN.
+
+    A missing coordinate arrives from the database as NaN, and ``NaN is not
+    None`` is true, so a plain None check would treat every statewide story
+    as pinned.
+    """
+    if value is None:
+        return True
+    try:
+        return bool(math.isnan(float(value)))
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_demo_record(a) -> bool:
+    """True when a record comes from the synthetic sample data.
+
+    The sample file marks its rows with the source "Tapal Demo" and a
+    "Tapal Demo:" title prefix.  Either is enough, so a record stays
+    recognisable even if one of the two is edited.
+    """
+    source = str(a.get("source") or "").strip().lower()
+    title = str(a.get("title") or "").strip().lower()
+    return "demo" in source or title.startswith("demo:") or title.startswith("tapal demo")
+
+
 # --------------------------------------------------------------- story card
 
 
@@ -1265,48 +1314,70 @@ def _story_card(a) -> None:
     cls = "tp-card active" if active else "tp-card"
     demo_tag = (
         '<span class="tp-chip live">Demo record</span>'
-        if str(a.get("title") or "").lower().startswith("demo:")
+        if _is_demo_record(a)
         else ""
     )
     # A story with no coordinates is statewide: say so rather than inventing
-    # a location for it.
-    has_pin = a.get("lat") is not None and a.get("lon") is not None
+    # a location for it.  A missing coordinate comes back from pandas as
+    # NaN, not None, so it has to be tested with notna.
+    lat, lon = a.get("lat"), a.get("lon")
+    has_pin = (
+        lat is not None and lon is not None
+        and not _is_missing(lat) and not _is_missing(lon)
+    )
     place_label = (
         f"📍 {_esc(loc)}" if has_pin else f"🌐 {_esc(loc)} · statewide"
     )
-    no_pin = "" if has_pin else '<span class="tp-chip">No pin</span>' 
+    no_pin = "" if has_pin else '<span class="tp-chip">No pin</span>'
+
+    # The markup is assembled here rather than written as an indented block:
+    # Streamlit's markdown parser turns an indented tag on a line of its own
+    # into a code block, which printed the label as literal HTML.
+    foot_parts = [
+        f'<span class="tp-chip">{source}</span>',
+        f'<span class="tp-chip">{place_label}</span>',
+    ]
+    if no_pin:
+        foot_parts.append(no_pin)
+    if demo_tag:
+        foot_parts.append(demo_tag)
+    if active:
+        foot_parts.append('<span class="tp-chip live">● On the map</span>')
+
+    card_html = "".join([
+        f'<div class="{cls}" data-locality="{_esc(loc)}" '
+        f'data-article="{_esc(a.get("id"))}" style="--tp-cat:{colour}">',
+        '<div class="tp-card-head">',
+        f'<span class="tp-dot" style="background:{colour}"></span>',
+        f'<span class="tp-cat" style="color:{colour}">'
+        f'{_category_mark(cat)} {_esc(cat.replace("_", " "))}</span>',
+        f'<span class="tp-when">{when}</span>',
+        "</div>",
+        f'<p class="tp-title"><a href="{_esc(a.get("link") or "#")}" '
+        f'target="_blank" rel="noopener noreferrer">{title}</a></p>',
+        f'<p class="tp-hook">{hook}</p>' if hook else "",
+        '<div class="tp-foot">',
+        "".join(foot_parts),
+        "</div>",
+        "</div>",
+    ])
 
     with st.container():
-        st.markdown(
-            f"""
-            <div class="{cls}" data-locality="{_esc(loc)}" data-article="{_esc(a.get("id"))}"
-                 style="--tp-cat:{colour}">
-              <div class="tp-card-head">
-                <span class="tp-dot" style="background:{colour}"></span>
-                <span class="tp-cat" style="color:{colour}">{_category_mark(cat)} {_esc(cat.replace("_", " "))}</span>
-                <span class="tp-when">{when}</span>
-              </div>
-              <p class="tp-title"><a href="{_esc(a.get("link") or "#")}"
-                 target="_blank" rel="noopener noreferrer">{title}</a></p>
-              {f'<p class="tp-hook">{hook}</p>' if hook else ''}
-              <div class="tp-foot">
-                <span class="tp-chip">{source}</span>
-                <span class="tp-chip">{place_label}</span>
-                {no_pin}
-                {demo_tag}
-                {'<span class="tp-chip live">● On the map</span>' if active else ''}
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(card_html, unsafe_allow_html=True)
         c1, c2 = st.columns([1, 1])
         with c1:
-            if st.button(
-                "Show on map", key=f"map_{a['id']}", width="stretch",
-                type="primary" if active else "secondary",
-            ):
-                _select_article(a["id"], loc)
+            if has_pin:
+                if st.button(
+                    "Show on map", key=f"map_{a['id']}", width="stretch",
+                    type="primary" if active else "secondary",
+                ):
+                    _select_article(a["id"], loc)
+            else:
+                # Nothing to show on the map, so do not offer it.
+                st.button(
+                    "No map pin", key=f"map_{a['id']}", width="stretch",
+                    disabled=True, help="This story is not pinned to a place",
+                )
         with c2:
             if st.button("Read story", key=f"read_{a['id']}", width="stretch"):
                 st.session_state.selected_article_id = a["id"]

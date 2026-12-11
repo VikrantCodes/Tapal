@@ -104,7 +104,7 @@ def category_mix(db_path: str | None = None) -> list[dict]:
             conn,
             """
             SELECT COALESCE(NULLIF(category, ''), 'other') AS category, COUNT(*) AS n
-            FROM articles GROUP BY category
+            FROM articles WHERE COALESCE(is_local, 1) = 1 GROUP BY category
             """,
         )
     finally:
@@ -162,7 +162,8 @@ def source_health(db_path: str | None = None) -> list[dict]:
                    COUNT(*) AS n,
                    MAX(published) AS latest,
                    COUNT(DISTINCT locality) AS localities
-            FROM articles GROUP BY source ORDER BY n DESC, source ASC
+            FROM articles WHERE COALESCE(is_local, 1) = 1
+            GROUP BY source ORDER BY n DESC, source ASC
             """,
         )
     finally:
@@ -182,6 +183,7 @@ def locality_board(limit: int = 8, db_path: str | None = None) -> list[dict]:
             """
             SELECT locality, COUNT(*) AS n FROM articles
             WHERE locality IS NOT NULL AND locality != 'Goa-wide'
+              AND COALESCE(is_local, 1) = 1
             GROUP BY locality ORDER BY n DESC, locality ASC LIMIT ?
             """,
             (max(1, limit),),
@@ -215,7 +217,7 @@ def sentiment_split(db_path: str | None = None) -> dict[str, int]:
             conn,
             """
             SELECT COALESCE(sentiment, 0) AS s, COUNT(*) AS n
-            FROM articles GROUP BY s
+            FROM articles WHERE COALESCE(is_local, 1) = 1 GROUP BY s
             """,
         )
     finally:

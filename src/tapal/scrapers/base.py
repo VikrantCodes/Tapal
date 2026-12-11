@@ -76,6 +76,11 @@ def fetch(url: str, retries: int = 3) -> requests.Response | None:
                 backoff *= 2
                 continue
             resp.raise_for_status()
+            # requests falls back to ISO-8859-1 when a page does not declare
+            # its charset, which turns curly quotes into mojibake.  These
+            # sites serve UTF-8, so say so when the server does not.
+            if "charset=" not in resp.headers.get("Content-Type", "").lower():
+                resp.encoding = "utf-8"
             return resp
         except requests.RequestException as exc:
             logger.warning("fetch error %s (attempt %d/%d): %s", url, attempt, retries, exc)

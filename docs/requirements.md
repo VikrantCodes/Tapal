@@ -119,6 +119,10 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - The feed count, the corpus line and the number of map pins agree.
 - Every story in the local corpus is reachable from the feed, and a story with no pin is labelled.
 - No map label is clipped by the canvas and no two labels overlap, at any viewport.
+- A story with no coordinates is labelled as such and offers no map action.
+- A synthetic record is marked as such on every surface that shows it.
+- A date-only publication is shown as a date, not as midnight.
+- The briefing and the pulse aggregates contain no off-topic wire copy.
 - No place is labelled twice on the map, and no two labels overlap.
 - Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
 - Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.
