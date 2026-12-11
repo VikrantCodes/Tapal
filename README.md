@@ -116,17 +116,33 @@ The interface is a map-first news desk, in one of two strict themes:
 - **Light** — pure white (`#FFFFFF`) background, `#F7F7F7` panels, `#E2E2E2` borders,
   `#000000` text, `#525252` muted.
 
-The header carries a compact **System / Light / Dark** segmented switch. *System*
-follows the operating system, so the page and the map match the device. The choice is
-remembered.
+The header is one clean row: wordmark, a status line, **Refresh data**, a theme icon
+and a settings icon. The theme icon opens a compact **System / Light / Dark** popover;
+*System* follows the operating system, so the page and the map match the device. The
+choice is remembered. The provider, model, endpoint and API key live in the settings
+popover and in the **Ask** tab — not in the top bar, which stays consumer-facing.
 
-The header is one clean row: wordmark, a status line, **Refresh data**, the theme
-switch and a **⚙️ settings** popover. The provider, model, endpoint and API key live
-there and in the **Ask** tab — not in the top bar, which stays consumer-facing. Under
-the header runs a thin headline strip with the latest stories, the newest one marked
-once; the header line carries the corpus status instead of repeating the headline. The
-sidebar puts the filters and the Reset / Scrape actions first, then the grounded corpus
-facts: story count, active sources, places covered, geocoded coverage and last update.
+The toolbar icons are drawn from scratch as inline SVG (`currentColor`, 1.5px stroke),
+not OS emoji, so they look identical on every platform and follow the theme.
+
+Under the header runs a thin headline strip with the latest stories, the newest one
+marked once. It holds one copy of the headlines and is scrolled by script, so a screen
+reader reads each headline once. The header line carries the corpus status instead of
+repeating the headline.
+
+The sidebar puts the filters and the Reset / Scrape actions first, then the grounded
+corpus facts: story count, active sources, places covered, geocoded coverage and last
+update.
+
+### Getting around
+
+| | |
+|---|---|
+| **Scroll** | The map stays anchored; the dispatch list scrolls inside its own pane. |
+| **Filter** | Every active filter appears as a removable chip above the feed, with a "Showing X of Y dispatches" count. |
+| **Map ↔ feed** | Hover or scroll a card and its pin lights up. Click a pin to filter the feed; click a taluka or district to filter by it. |
+| **Search** | Press `/` to jump to the search box, `Esc` to leave it or clear the selection. `×` clears the search. |
+| **Density** | The *Compact cards* toggle drops the summary line and tightens the cards. |
 
 Four tabs:
 
@@ -136,9 +152,10 @@ Four tabs:
   top headline). Click a pin to dispatch its stories. Above the map sit **Zoom in**,
   **Zoom out**, **Reset map** and a single **Pulse** toggle, floating transparently
   over the canvas; all four run in the browser, so the map never reloads the page.
-  Labels are placed by one collision-aware engine that also keeps them off the pins and
-  nudges a blocked label aside rather than dropping it, so no place is labelled twice,
-  no two labels overlap and nothing disappears.
+  Labels are placed by one collision-aware engine that treats every label as a box
+  sized to its text, keeps the boxes off the pins, and nudges a blocked label aside
+  rather than dropping it — so no place is labelled twice, no two labels overlap and
+  nothing disappears.
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
 - **Ask** — routed questions answered with SQL (with the generated query shown) and/or
@@ -191,7 +208,7 @@ inference endpoint, never `localhost`).
 
 ```bash
 tapal scrape          # scrape all sources (goa.gov.in item pages filtered to last 60 days)
-tapal enrich          # tag new articles via constrained LLM classification (local Ollama by default)
+tapal enrich          # tag new articles via constrained LLM classification (LM Studio by default)
 tapal enrich --retry-rules --force  # re-tag all rows
 tapal backfill        # keyword location/category for stored articles
 tapal index           # rebuild Chroma collection from SQLite (cosine space)
@@ -266,15 +283,39 @@ Results are written to `.cache/benchmarks/benchmark-<timestamp>.json` (plus
 
 ## Architecture
 
+```
+scrapers ──▶ pandas clean ──▶ SQLite ──▶ gazetteer + dateline ──▶ relevance
+                 │               │                                         │
+                 │               ├──▶ provider layer (LM Studio / Ollama / LiteLLM)
+                 │               │         category · sentiment · summary
+                 │               ├──▶ Chroma (title + snippet)
+                 │               └──▶ mapview ──▶ Streamlit dashboard
+                 │                              ▲                  │
+                 │                              └──── hover/scroll ─┘
+                 └──▶ dedupe by link and title
+```
+
+| Stage | What happens |
+|---|---|
+| Scrapers | Navhind Times, TOI Goa, goa.gov.in (Herald/Goan logged if unreachable) |
+| Clean | pandas, dedupe by link and near-duplicate title |
+| SQLite | the article store; the source of truth |
+| Gazetteer | locality from a place, a dateline or a landmark; off-topic wire copy is tagged |
+| Provider layer | one model call per job: category, sentiment, summary |
+| Chroma | vectors for the semantic side of Ask |
+| Mapview | Plotly: Goa in context - sea, districts, talukas, pins |
+| Dashboard | header, headline strip, filters, dispatch feed, Ask |
+
 ```mermaid
 flowchart LR
-    S[Scrapers<br/>Navhind Times, TOI Goa,<br/>goa.gov.in] --> P[Pandas<br/>clean + dedupe]
-    P --> DB[(SQLite<br/>articles)]
-    DB --> L[Provider layer<br/>LM Studio / Ollama / LiteLLM<br/>category, locality,<br/>sentiment, summary]
-    L --> C[(Chroma<br/>title + snippet)]
-    DB --> M[Mapview<br/>Plotly: Goa in context<br/>sea, districts, talukas, pins]
-    M --> A[App: Streamlit<br/>header, strip, filters,<br/>feed, Ask box]
-    A --> R[Router: SQL / RAG / both]
+    S[Scrapers] --> P[Pandas clean]
+    P --> DB[(SQLite)]
+    DB --> L[Gazetteer + relevance]
+    L --> V[Provider layer]
+    V --> C[(Chroma)]
+    DB --> M[Mapview]
+    M --> A[Streamlit dashboard]
+    A --> R[Router: SQL / RAG]
     R --> DB
     R --> C
     A -. hover / scroll .-> M
@@ -302,12 +343,12 @@ pins are spread apart so none hides another.
 
 Two things decide whether a story belongs on the map.
 
-**Geocoding.** `data/places.json` holds 67 curated places - towns, beaches, talukas,
-the two districts and landmarks such as Mandovi Bridge, Fatorda, Mollem, Sancoale,
-Santa Cruz, Aldona and Surla - and `data/places_villages.json` adds 362 villages. A
-dateline such as `NT Reporter Panaji` resolves to its place when the text names no
-other location, because the newsroom's dateline is a statement of where the story
-happened.
+**Geocoding.** `data/places.json` holds **100 curated places** - towns, beaches, the
+twelve talukas, both districts, constituencies and landmarks such as Mandovi Bridge,
+the Goa Assembly, Fatorda, Mollem, Sancoale, Santa Cruz, Aldona and Surla - and
+`data/places_villages.json` adds **362 villages**. A dateline such as
+`NT Reporter Panaji` resolves to its place when the text names no other location,
+because the newsroom's dateline is a statement of where the story happened.
 
 **Relevance.** Goan portals republish national and international wire copy. `tapal
 relevance` separates it: a story is local when it names a Goa place, carries a Goan
@@ -322,13 +363,9 @@ Measured on the live corpus (60 articles):
 | Off-topic wire stories separated | 0 | **11** |
 | Local stories | 60 | **49** |
 
-The gazetteer now holds 100 curated places - towns, beaches, the twelve talukas, both
-districts, constituencies and institutions such as Mandovi Bridge, the Goa Assembly and
-BITS Pilani Goa - on top of the 362 villages.  A dateline such as `NT Reporter Panaji`
-resolves to its place when the text names no other location, and a dispatch naming a
-role whose office is in Panaji (the Deputy Collector, the Chief Electoral Officer)
-resolves there too.  What remains statewide is genuinely statewide: the Assembly, the
-budget and the electoral roll.
+A dispatch naming a role whose office is in Panaji (the Deputy Collector, the Chief
+Electoral Officer) resolves there too. What remains statewide is genuinely statewide:
+the Assembly, the budget and the electoral roll.
 
 Run `tapal backfill --all` to re-resolve the locality and relevance of every stored
 article.
@@ -417,7 +454,7 @@ primary Ask path for obvious questions. SQL generation never mutates data (read-
 - goa.gov.in item pages are fetched and the real publish date parsed; only items from the last 60 days are kept (undatable/older items are dropped and logged).
 - One source failure never stops the run; blocked sources are dropped and logged (e.g. The Goan could not be resolved during build).
 - No Google Maps, no Google News, no folium, no map tile services, no paid or keyed news APIs. The map is drawn by us from public Goa boundary data (Census 2011 via datta07/INDIAN-SHAPEFILES; see data attribution below).
-- `NVIDIA_NIM_API_KEY` is optional: only used if a model string starts with `nvidia_nim/`; otherwise Ollama (no key) is used. Loaded from `.env` via python-dotenv and never committed; `.env` is gitignored.
+- `NVIDIA_NIM_API_KEY` is optional: it is only used when the provider is `litellm` and the model string starts with `nvidia_nim/`. The local providers (LM Studio, Ollama) need no key. Loaded from `.env` via python-dotenv and never committed; `.env` is gitignored.
 - AI summaries are generated by an LLM and may be inaccurate -- the UI shows a disclaimer and always links to the source.
 
 ## Data attribution

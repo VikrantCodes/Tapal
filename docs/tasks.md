@@ -175,3 +175,18 @@
 - [x] T132 Gazetteer grown to 100 curated places, including constituencies and institutions; two Panaji role aliases added
 - [x] T133 Headlines cut on a word boundary
 - [x] T134 Tests for the header, the theme control, the bridge and the label placement
+
+## UI and usability pass
+
+- [x] T135 Scroll containment: the map pane is sticky, the feed pane scrolls on its own
+- [x] T136 Labels collide as boxes, not points: box-box and box-pin overlap, with a wider nudge search so nothing is dropped
+- [x] T137 Ticker holds one copy of the headlines and is scrolled by script
+- [x] T138 Toolbar icons drawn from scratch as inline SVG; the theme block became one icon opening a popover
+- [x] T139 Two-way selection: a taluka or district click filters the feed, a pin selects it
+- [x] T140 Active filter chips with per-chip clear and a "Showing X of Y dispatches" count
+- [x] T141 Search: `/` to focus, `Esc` to leave or clear the selection, a clear button
+- [x] T142 Compact cards toggle for scanning more dispatches per screen
+- [x] T143 Empty states for a filtered feed and for an empty corpus
+- [x] T144 README: the Architecture block reads everywhere, the provider defaults agree, the gazetteer count is consistent
+- [x] T145 GitHub About: description, homepage and 16 topics set
+- [x] T146 The bridge moved to `tapal/bridge.py` and the icons to `tapal/icons.py`

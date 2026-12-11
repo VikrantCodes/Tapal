@@ -70,7 +70,13 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR41 A label blocked by a pin must be nudged aside, not dropped: no place may disappear from the map.
 - NFR42 The map controls float over the canvas, and the client-side bridge must never move a node Streamlit owns - a moved node is lost when Streamlit reconciles the tree on the next rerun.
 - NFR43 The client-side bridge must survive a Streamlit rerun: a rerun replaces the iframe, so the bridge is installed once on the parent window and reused.
-- NFR44 The theme switch must be a segmented control, not a radio, so it stays on one row without radio circles.
+- NFR44 The toolbar icons must be drawn from scratch as inline SVG with `currentColor`; OS emoji render differently on every platform and cannot inherit the theme.
+- NFR45 The map must stay anchored while the dispatch list scrolls in its own pane.
+- NFR46 Every active filter must be visible as a removable chip, with a "Showing X of Y dispatches" count above the feed.
+- NFR47 Search must be reachable with `/`, clearable with `Esc` or a clear button, and the ticker must hold one copy of each headline so a screen reader reads each one once.
+- NFR48 Clicking a taluka or district on the map must filter the dispatch feed, and clicking a pin must select it.
+- NFR49 Labels must be placed as boxes sized to their text, so two captions never overlap and none lands on a pin.
+- NFR50 A card list must offer a compact mode for scanning more dispatches per screen.
 
 
 ## Out of scope

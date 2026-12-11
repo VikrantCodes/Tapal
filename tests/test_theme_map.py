@@ -148,7 +148,12 @@ def test_map_has_no_legend_over_the_water():
 
 def test_pins_carry_rich_hover_information():
     figure = _figure(dark=True)
-    pin_traces = [t for t in figure.data if t.customdata is not None]
+    # The pin trace is the one whose customdata carries three fields: name,
+    # hover line and the taluka/district details.
+    pin_traces = [
+        t for t in figure.data
+        if t.customdata is not None and len(t.customdata[0]) == 3
+    ]
     assert pin_traces
     template = pin_traces[0].hovertemplate
     assert "customdata[0]" in template
@@ -159,8 +164,14 @@ def test_pins_carry_rich_hover_information():
 def test_pin_contrast_border_follows_the_theme():
     dark = _figure(dark=True)
     light = _figure(dark=False)
-    dark_pin = [t for t in dark.data if t.customdata is not None][0]
-    light_pin = [t for t in light.data if t.customdata is not None][0]
+    def pin_trace(figure):
+        return [
+            t for t in figure.data
+            if t.customdata is not None and len(t.customdata[0]) == 3
+        ][0]
+
+    dark_pin = pin_trace(dark)
+    light_pin = pin_trace(light)
     assert dark_pin.marker.line.color == DARK.pin_ring
     assert light_pin.marker.line.color == LIGHT.pin_ring
 
@@ -206,7 +217,7 @@ def test_story_cards_carry_a_locality_for_the_sync_bridge():
 
 def test_sync_bridge_uses_the_parent_realm():
     """The iframe must reach the parent's Plotly, not its own."""
-    source = (ROOT / "src" / "tapal" / "app.py").read_text()
+    source = (ROOT / "src" / "tapal" / "bridge.py").read_text()
     assert "window.parent.document" in source
     assert "parentWin.Plotly.Fx.hover" in source
     assert "IntersectionObserver" in source

@@ -37,6 +37,7 @@ from tapal.config import (
     SENTIMENTS,
 )
 from tapal.enrich import enrich
+from tapal.bridge import script as bridge_script
 from tapal.hooks import hook_line
 from tapal.llm import llm_available, provider_status
 from tapal.mapview import empty_figure, goa_map_figure
@@ -363,11 +364,9 @@ def _inject_css(theme: Theme) -> None:
         .tp-marquee-track {{
           display: inline-flex; gap: 2.4rem; white-space: nowrap;
           padding-left: 1.2rem;
-          animation: tpScroll 64s linear infinite;
           will-change: transform;
         }}
         .tp-marquee:hover .tp-marquee-track {{ animation-play-state: paused; }}
-        @keyframes tpScroll {{ from {{ transform: translateX(0); }} to {{ transform: translateX(-50%); }} }}
         .tp-marquee-item {{
           font-size: .74rem; color: {theme.muted}; pointer-events: none;
           display: inline-flex; align-items: center; gap: .45rem;
@@ -541,6 +540,43 @@ def _inject_css(theme: Theme) -> None:
         }}
         .tp-mapctl.wide {{ font-size: .7rem; font-weight: 600; }}
 
+        /* ---------- scroll containment ---------- */
+        /* The map stays anchored while the dispatch list scrolls on its own. */
+        .st-key-tp_map_pane {{
+          position: sticky;
+          top: .35rem;
+          align-self: start;
+        }}
+        .st-key-tp_feed_pane {{
+          max-height: calc(100vh - 230px);
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          padding-right: .35rem;
+          scrollbar-width: thin;
+          scrollbar-color: {theme.border_strong} transparent;
+        }}
+        .st-key-tp_feed_pane::-webkit-scrollbar {{ width: 6px; }}
+        .st-key-tp_feed_pane::-webkit-scrollbar-thumb {{
+          background: {theme.border_strong}; border-radius: 99px;
+        }}
+
+        /* ---------- active filter chips ---------- */
+        .tp-count {{
+          font-size: .72rem; color: {theme.muted}; margin-bottom: .4rem;
+        }}
+        .tp-count b {{ color: {theme.text}; font-weight: 700; }}
+
+        /* ---------- compact mode ---------- */
+        /* Compact mode: the toggle adds this class to the app container. */
+        [data-testid="stAppViewContainer"].tp-compact .tp-card {{
+          padding: .55rem .7rem .55rem .8rem !important;
+          margin-bottom: .35rem !important;
+        }}
+        [data-testid="stAppViewContainer"].tp-compact .tp-hook {{ display: none; }}
+        [data-testid="stAppViewContainer"].tp-compact .tp-title {{
+          font-size: .9rem; margin-bottom: .18rem;
+        }}
+
         /* ---------- panels ---------- */
         .tp-panel {{
           background: {theme.surface}; border: 1px solid {theme.border};
@@ -609,15 +645,14 @@ def _render_headline_strip(headlines: list[str]) -> None:
             f"<b>{_esc(title)}</b></span>"
         )
 
-    # The track is duplicated so the loop is seamless, but only the first
-    # copy carries the LATEST marker - otherwise it would show twice.
-    first = "".join(item(t, i == 0) for i, t in enumerate(headlines))
-    second = "".join(item(t, False) for t in headlines)
+    # One copy only.  The bridge scrolls it and wraps it, so the headlines
+    # are not duplicated in the DOM and a screen reader reads each one once.
+    items = "".join(item(t, i == 0) for i, t in enumerate(headlines))
     st.markdown(
         f"""
         <div class="tp-strip">
           <span class="tp-strip-label"><i></i>Latest</span>
-          <div class="tp-marquee"><div class="tp-marquee-track">{first}{second}</div></div>
+          <div class="tp-marquee"><div class="tp-marquee-track">{items}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -646,259 +681,14 @@ def _render_map_controls() -> None:
 
 
 def _render_sync_bridge() -> None:
-    """Client-side bridge: the map follows the feed, and the controls work.
+    """Inject the client-side bridge: the map follows the feed, and the
+    controls work.
 
-    The script runs inside a same-origin iframe, so it can reach the page DOM
-    and the parent's Plotly instance.  Everything here is client side: no
-    Streamlit rerun is triggered, so scrolling and zooming stay smooth.
-
-    Two rules keep it safe across Streamlit reruns:
-
-    * The bridge is installed once on the parent window and reused.  A rerun
-      creates a new iframe, but the delegated listeners on the parent
-      document survive, so they are not attached twice.
-    * Nothing is ever moved in the DOM.  Streamlit owns the nodes it renders
-      and reconciles them on the next run, so a node that was moved into
-      another container is simply lost.  The controls are repositioned with
-      absolute positioning instead.
+    See :mod:`tapal.bridge` for the rules it follows across reruns.
     """
     import streamlit.components.v1 as components
 
-    components.html(
-        """
-        <script>
-        (function () {
-          const parentDoc = window.parent.document;
-          const parentWin = window.parent;
-          if (!parentDoc) return;
-
-          const existing = parentWin.__tapalBridge;
-          if (existing) { existing.refresh(); return; }
-
-          const homeRanges = new WeakMap();
-          let observer = null;
-
-          function plots() {
-            return Array.from(parentDoc.querySelectorAll(".js-plotly-plot"));
-          }
-
-          function pinIndex(plot, locality) {
-            const data = plot.data || [];
-            for (let i = 0; i < data.length; i++) {
-              const custom = data[i].customdata;
-              if (!custom) continue;
-              for (let j = 0; j < custom.length; j++) {
-                const row = custom[j];
-                if (row && row[0] === locality) return {curve: i, point: j};
-              }
-            }
-            return null;
-          }
-
-          function emphasise(locality) {
-            if (!locality || !parentWin.Plotly || !parentWin.Plotly.Fx) return;
-            plots().forEach(function (plot) {
-              const found = pinIndex(plot, locality);
-              if (!found) return;
-              try {
-                parentWin.Plotly.Fx.hover(plot, [
-                  {curveNumber: found.curve, pointNumber: found.point}
-                ]);
-              } catch (e) { /* the plot may not be ready yet */ }
-            });
-          }
-
-          function clearEmphasis() {
-            if (!parentWin.Plotly || !parentWin.Plotly.Fx) return;
-            plots().forEach(function (plot) {
-              try { parentWin.Plotly.Fx.unhover(plot); } catch (e) { /* ignore */ }
-            });
-          }
-
-          // ---- map controls -------------------------------------------
-          // Reset returns to the full Goa geographic view.  The nominal
-          // range is used so the result does not depend on the width of the
-          // container the chart happens to be in; Plotly then widens the
-          // x axis to preserve the aspect ratio.
-          function rememberHome() {
-            plots().forEach(function (plot) {
-              if (homeRanges.has(plot)) return;
-              const meta = (plot.layout && plot.layout.meta) || {};
-              const home = meta.home_range;
-              const x = plot.layout.xaxis.range;
-              const y = plot.layout.yaxis.range;
-              if (!x || !y) return;
-              homeRanges.set(plot, {
-                x: home ? home.x.slice() : x.slice(),
-                y: home ? home.y.slice() : y.slice()
-              });
-            });
-          }
-
-          function zoomBy(factor) {
-            rememberHome();
-            plots().forEach(function (plot) {
-              const x = plot.layout.xaxis.range;
-              const y = plot.layout.yaxis.range;
-              if (!x || !y) return;
-              const cx = (x[0] + x[1]) / 2;
-              const cy = (y[0] + y[1]) / 2;
-              const halfX = (x[1] - x[0]) / 2 * factor;
-              const halfY = (y[1] - y[0]) / 2 * factor;
-              try {
-                parentWin.Plotly.relayout(plot, {
-                  "xaxis.range": [cx - halfX, cx + halfX],
-                  "yaxis.range": [cy - halfY, cy + halfY]
-                }, {transition: {duration: 320, easing: "cubic-in-out"}});
-              } catch (e) { /* ignore */ }
-            });
-          }
-
-          function resetView() {
-            rememberHome();
-            plots().forEach(function (plot) {
-              const home = homeRanges.get(plot);
-              if (!home) return;
-              try {
-                parentWin.Plotly.relayout(plot, {
-                  "xaxis.range": home.x,
-                  "yaxis.range": home.y
-                }, {transition: {duration: 420, easing: "cubic-in-out"}});
-              } catch (e) { /* ignore */ }
-            });
-          }
-
-          function togglePulse(button) {
-            const on = button.getAttribute("data-state") === "on";
-            plots().forEach(function (plot) {
-              const meta = (plot.layout && plot.layout.meta) || {};
-              const trace = meta.pulse_trace;
-              const interval = meta.pulse_interval_ms || 55;
-              if (on) {
-                try {
-                  parentWin.Plotly.animate(plot, [{
-                    frame: {duration: interval, redraw: false},
-                    transition: {duration: 0, easing: "linear"},
-                    fromcurrent: true,
-                    mode: "immediate"
-                  }], {
-                    frame: {duration: interval, redraw: false},
-                    transition: {duration: 0, easing: "linear"},
-                    fromcurrent: true,
-                    mode: "immediate"
-                  });
-                } catch (e) { /* ignore */ }
-              } else if (trace !== undefined && trace !== null) {
-                try {
-                  parentWin.Plotly.animate(plot, null, {mode: "immediate"});
-                  parentWin.Plotly.restyle(plot, {visible: false}, [trace]);
-                } catch (e) { /* ignore */ }
-              }
-            });
-            button.setAttribute("data-state", on ? "off" : "on");
-            button.textContent = on ? "Pulse: Off" : "Pulse: On";
-          }
-
-          // ---- refresh after every Streamlit rerun -------------------
-          function refresh() {
-            rememberHome();
-            cleanPopover();
-            floatControls();
-            observeCards();
-          }
-
-          // The settings trigger carries a Material "expand_more" glyph
-          // that shows up as stray text next to the gear.
-          function cleanPopover() {
-            parentDoc.querySelectorAll(
-              '[data-testid="stPopover"] button [data-testid="stIconMaterial"]'
-            ).forEach(function (el) {
-              const holder = el.closest("div[aria-hidden='true']") || el;
-              if (holder && holder.parentElement) holder.remove();
-              else el.remove();
-            });
-          }
-
-          // Float the controls over the chart by positioning them, never by
-          // moving them: Streamlit reconciles the nodes it owns, and a node
-          // moved into another container disappears on the next rerun.
-          function floatControls() {
-            const row = parentDoc.querySelector(".tp-mapctl-row");
-            const plot = parentDoc.querySelector(".js-plotly-plot");
-            if (!row || !plot) return;
-            const pr = plot.getBoundingClientRect();
-            // On another tab the chart is hidden and its box is empty.
-            // Positioning from that box would throw the controls across the
-            // page and cover the tab bar.
-            if (!pr.width || !pr.height || pr.width < 40) {
-              row.style.display = "none";
-              return;
-            }
-            row.style.display = "";
-            const host = row.offsetParent || parentDoc.body;
-            if (getComputedStyle(host).position === "static") {
-              host.style.position = "relative";
-            }
-            const hr = host.getBoundingClientRect();
-            row.style.position = "absolute";
-            row.style.left = Math.round(pr.left - hr.left + 12) + "px";
-            row.style.top = Math.round(pr.top - hr.top + 12) + "px";
-            row.style.margin = "0";
-            row.style.zIndex = "20";
-          }
-
-          function observeCards() {
-            if (!parentWin.IntersectionObserver) return;
-            if (!observer) observer = new parentWin.IntersectionObserver(function (entries) {
-              entries.forEach(function (entry) {
-                if (!entry.isIntersecting) return;
-                emphasise(entry.target.getAttribute("data-locality"));
-              });
-            }, {threshold: 0.7});
-            parentDoc.querySelectorAll("[data-locality]").forEach(function (el) {
-              if (!el.dataset.tapalObserved) {
-                el.dataset.tapalObserved = "1";
-                observer.observe(el);
-              }
-            });
-          }
-
-          // Delegated listeners live on the parent document, which survives
-          // Streamlit reruns, so they are attached exactly once.
-          parentDoc.addEventListener("mouseover", function (event) {
-            const target = event.target;
-            const card = target && target.closest ? target.closest("[data-locality]") : null;
-            if (!card) return;
-            emphasise(card.getAttribute("data-locality"));
-          }, true);
-
-          parentDoc.addEventListener("mouseout", function (event) {
-            const target = event.target;
-            const card = target && target.closest ? target.closest("[data-locality]") : null;
-            if (!card) return;
-            clearEmphasis();
-          }, true);
-
-          parentDoc.addEventListener("click", function (event) {
-            const target = event.target;
-            if (!target || !target.getAttribute) return;
-            const action = target.getAttribute("data-mapctl");
-            if (!action) return;
-            event.preventDefault();
-            if (action === "zin") zoomBy(0.62);
-            else if (action === "zout") zoomBy(1.62);
-            else if (action === "reset") resetView();
-            else if (action === "pulse") togglePulse(target);
-          });
-
-          parentWin.__tapalBridge = {refresh: refresh};
-          refresh();
-          parentWin.setInterval(refresh, 800);
-        })();
-        </script>
-        """,
-        height=0,
-    )
+    components.html(bridge_script(), height=0)
 
 
 # -------------------------------------------------------------- model picker
@@ -926,23 +716,54 @@ def _apply_model_choice(model: str) -> None:
 # --------------------------------------------------------------------- header
 
 
+THEME_OPTIONS = (
+    ("System", "Follow the operating system"),
+    ("Light", "Always use the light theme"),
+    ("Dark", "Always use the dark theme"),
+)
+
+
+def _set_theme(preference: str) -> None:
+    """Persist the theme preference and repaint."""
+    st.session_state.theme_preference = preference
+    settings.set_setting("theme_preference", preference)
+
+
 def _render_theme_switch() -> None:
-    """A compact single-row segmented control: System, Light, Dark."""
+    """One icon button that opens the theme choices.
+
+    A three-option segmented block next to Refresh data made the toolbar
+    bulky.  A single hairline icon keeps it to one control, and the choices
+    live in a popover.
+    """
     preference = st.session_state.get("theme_preference", "System")
-    icons = {"System": "🖥", "Light": "☀", "Dark": "🌙"}
-    choice = st.segmented_control(
-        "Theme",
-        ["System", "Light", "Dark"],
-        default=preference,
-        key="theme_toggle",
-        label_visibility="collapsed",
-        help="System follows the operating system's light or dark setting.",
-        format_func=lambda value: icons.get(value, value),
+    with st.popover(
+        " ", key="tp_theme_popover", help="Theme: follow the system, light or dark"
+    ):
+        for key, label in THEME_OPTIONS:
+            with st.container(key=f"tp_theme_{key}"):
+                st.button(
+                    key,
+                    key=f"theme_btn_{key}",
+                    help=label,
+                    width="stretch",
+                    type="primary" if preference == key else "secondary",
+                    on_click=_set_theme,
+                    args=(key,),
+                )
+    # The bridge reads this to draw the right glyph on the trigger.
+    st.markdown(
+        f'<div id="tapal-theme-state" data-theme="{_esc(preference)}" '
+        f'style="display:none"></div>',
+        unsafe_allow_html=True,
     )
-    if choice and choice != preference:
-        st.session_state.theme_preference = choice
-        settings.set_setting("theme_preference", choice)
-        st.rerun()
+    # The bridge reads this to switch the compact card layout on.
+    st.markdown(
+        f'<div id="tapal-compact" '
+        f'data-compact="{1 if st.session_state.get("compact_cards") else 0}" '
+        f'style="display:none"></div>',
+        unsafe_allow_html=True,
+    )
 
 
 def _provider_health() -> tuple[str, bool]:
@@ -954,8 +775,10 @@ def _provider_health() -> tuple[str, bool]:
 
 
 def _render_settings_popover() -> None:
-    """The ⚙️ settings popover: provider, model, endpoints and data actions."""
-    with st.popover("⚙️", help="Provider, model and data settings"):
+    """The settings popover: provider, model, endpoints and data actions."""
+    with st.popover(
+        " ", key="tp_settings_popover", help="Provider, model and data settings"
+    ):
         st.markdown("##### Inference")
         providers_list = ["lmstudio", "ollama", "litellm"]
         chosen_provider = st.selectbox(
@@ -1149,6 +972,80 @@ def _reset_filters() -> None:
     st.session_state.zoom_level = "state"
 
 
+def _active_filters() -> list[tuple[str, str, str]]:
+    """The filters currently in force, as (kind, value, label) tuples."""
+    chips: list[tuple[str, str, str]] = []
+    for cat in st.session_state.category:
+        chips.append(("category", cat, cat.replace("_", " ").title()))
+    for value in st.session_state.district:
+        chips.append(("district", value, value))
+    for value in st.session_state.taluka:
+        chips.append(("taluka", value, value))
+    for value in st.session_state.sentiment:
+        chips.append(("sentiment", str(value), SENTIMENT_LABEL[value]))
+    if st.session_state.time_range:
+        label = dict(TIME_OPTIONS).get(
+            st.session_state.time_range, st.session_state.time_range
+        )
+        chips.append(("time_range", st.session_state.time_range, label))
+    if st.session_state.search:
+        chips.append(("search", st.session_state.search, st.session_state.search))
+    if st.session_state.selected_locality:
+        chips.append(
+            ("locality", st.session_state.selected_locality,
+             st.session_state.selected_locality)
+        )
+    return chips
+
+
+def _clear_filter(kind: str, value: str) -> None:
+    """Remove one active filter."""
+    if kind == "category":
+        st.session_state.category = [c for c in st.session_state.category if c != value]
+    elif kind == "district":
+        st.session_state.district = [d for d in st.session_state.district if d != value]
+    elif kind == "taluka":
+        st.session_state.taluka = [t for t in st.session_state.taluka if t != value]
+    elif kind == "sentiment":
+        st.session_state.sentiment = [
+            v for v in st.session_state.sentiment if v != int(value)
+        ]
+    elif kind == "time_range":
+        st.session_state.time_range = None
+        st.session_state.time_range_label = TIME_OPTIONS[0][0]
+    elif kind == "search":
+        st.session_state.search = ""
+    elif kind == "locality":
+        st.session_state.selected_locality = None
+        st.session_state.selected_article_id = None
+        st.session_state.zoom_level = "state"
+    st.rerun()
+
+
+def _render_filter_chips(shown: int, total: int) -> None:
+    """The active filter chips and the result count above the feed."""
+    chips = _active_filters()
+    extra = f" · {len(chips)} filter(s) active" if chips else ""
+    st.markdown(
+        f'<div class="tp-count">Showing <b>{shown}</b> of {total} dispatches{extra}</div>',
+        unsafe_allow_html=True,
+    )
+    if not chips:
+        return
+    columns = st.columns(min(len(chips), 4))
+    for index, (kind, value, label) in enumerate(chips):
+        with columns[index % len(columns)]:
+            with st.container(key=f"tp_chip_{kind}_{value}"):
+                st.button(
+                    f"{label}  ×",
+                    key=f"chip_{kind}_{value}",
+                    help=f"Remove the {kind} filter",
+                    width="stretch",
+                    on_click=_clear_filter,
+                    args=(kind, value),
+                )
+
+
 def _render_sidebar(places) -> None:
     with st.sidebar:
         # Filters and actions come first: they are what the user reaches for,
@@ -1174,7 +1071,18 @@ def _render_sidebar(places) -> None:
             key="time_range_label",
         )
         st.session_state.time_range = dict(TIME_OPTIONS)[st.session_state.time_range_label]
-        st.text_input("Search", key="search", placeholder="Search headlines…")
+        search_col, clear_col = st.columns([4, 1])
+        with search_col:
+            st.text_input(
+                "Search", key="search", placeholder="Search headlines…  (press / to focus)"
+            )
+        with clear_col:
+            # The button only appears once there is something to clear.
+            if st.session_state.search:
+                with st.container(key="tp_search_clear"):
+                    st.button("×", key="search_clear_btn", help="Clear the search (Esc)")
+
+        st.toggle("Compact cards", key="compact_cards", help="Show more dispatches per screen")
 
         c1, c2 = st.columns(2)
         with c1:
@@ -1535,6 +1443,8 @@ def main() -> None:
         sentiment=sentiment, time_range=st.session_state.time_range, search=search,
         local_only=True,
     )
+    # The unfiltered corpus size, so the feed can say "X of Y dispatches".
+    total_local = len(get_articles(local_only=True))
 
     highlighted_taluka = st.session_state.taluka[0] if st.session_state.taluka else None
     fig, pin_locs, stats = _map_figure(
@@ -1550,62 +1460,106 @@ def main() -> None:
     with tab_map:
         map_col, panel_col = st.columns([3, 2], vertical_alignment="top")
         with map_col:
-            _render_legend()
-            event = st.plotly_chart(
-                fig, on_select="rerun", key="goamap", selection_mode="points",
-                width="stretch",
-                config={"displayModeBar": False, "scrollZoom": True},
-            )
-            # Rendered after the chart so the bridge can float it over the
-            # canvas without moving any node Streamlit owns.
-            _render_map_controls()
+            # The keyed container lets the CSS keep the map anchored while
+            # the dispatch list scrolls inside its own pane.
+            with st.container(key="tp_map_pane"):
+                _render_legend()
+                event = st.plotly_chart(
+                    fig, on_select="rerun", key="goamap", selection_mode="points",
+                    width="stretch",
+                    config={"displayModeBar": False, "scrollZoom": True},
+                )
+                # Rendered after the chart so the bridge can float it over
+                # the canvas without moving any node Streamlit owns.
+                _render_map_controls()
             if event and event.selection:
                 points = event.selection.get("points", [])
                 if points:
                     custom = points[0].get("customdata")
-                    loc = custom[0] if isinstance(custom, (list, tuple)) else custom
-                    if loc and loc != st.session_state.selected_locality:
-                        st.session_state.selected_locality = loc
-                        st.session_state.zoom_level = "village"
-                        st.rerun()
+                    if custom:
+                        value = (
+                            custom[0]
+                            if isinstance(custom, (list, tuple))
+                            else custom
+                        )
+                        kind = (
+                            custom[1]
+                            if isinstance(custom, (list, tuple)) and len(custom) > 1
+                            else "locality"
+                        )
+                        if value and kind == "taluka":
+                            # A taluka click filters the feed by that taluka.
+                            if value not in st.session_state.taluka:
+                                st.session_state.taluka = [value]
+                                st.session_state.selected_locality = None
+                                st.rerun()
+                        elif value and kind == "district":
+                            if value not in st.session_state.district:
+                                st.session_state.district = [value]
+                                st.session_state.selected_locality = None
+                                st.rerun()
+                        elif value and value != st.session_state.selected_locality:
+                            st.session_state.selected_locality = value
+                            st.session_state.zoom_level = "village"
+                            st.rerun()
         with panel_col:
-            selected = st.session_state.selected_locality
-            if selected:
-                place = place_by_name(selected, places)
-                st.markdown(
-                    f'<div class="tp-label">Dispatch</div>'
-                    f'<div style="font-size:1.18rem;font-weight:700;letter-spacing:-.02em;'
-                    f'color:var(--tp-text);margin-bottom:.15rem">📍 {_esc(selected)}</div>'
-                    f'<div style="font-size:.7rem;color:var(--tp-muted);margin-bottom:.6rem">'
-                    f'{_esc(breadcrumb(selected, places))}</div>',
-                    unsafe_allow_html=True,
-                )
-                sub = df[df["locality"] == selected]
-                st.markdown(
-                    f'<div class="tp-label">{len(sub)} stories pinned here</div>',
-                    unsafe_allow_html=True,
-                )
-                for _, article in sub.iterrows():
-                    _story_card(article)
-                if st.button("Clear selection", key="clear_sel", width="stretch"):
-                    st.session_state.selected_locality = None
-                    st.session_state.selected_article_id = None
-                    st.session_state.zoom_level = "state"
-                    st.rerun()
-            else:
-                st.markdown(
-                    '<div class="tp-label">Latest dispatches</div>',
-                    unsafe_allow_html=True,
-                )
-                latest = df[df["locality"] != "Goa-wide"].head(12)
-                if latest.empty:
+            # The keyed container gives the feed its own scrollbar, so the
+            # map stays anchored while the list moves.
+            with st.container(key="tp_feed_pane"):
+                selected = st.session_state.selected_locality
+                _render_filter_chips(len(df), total_local)
+                if selected:
+                    place = place_by_name(selected, places)
                     st.markdown(
-                        '<div class="tp-empty">No articles yet — run '
-                        '<b>tapal scrape</b> or <b>tapal demo</b>.</div>',
+                        f'<div class="tp-label">Dispatch</div>'
+                        f'<div style="font-size:1.18rem;font-weight:700;'
+                        f'letter-spacing:-.02em;color:var(--tp-text);margin-bottom:.15rem">'
+                        f'📍 {_esc(selected)}</div>'
+                        f'<div style="font-size:.7rem;color:var(--tp-muted);'
+                        f'margin-bottom:.6rem">'
+                        f'{_esc(breadcrumb(selected, places))}</div>',
                         unsafe_allow_html=True,
                     )
-                for _, article in latest.iterrows():
-                    _story_card(article)
+                    sub = df[df["locality"] == selected]
+                    st.markdown(
+                        f'<div class="tp-label">{len(sub)} stories pinned here</div>',
+                        unsafe_allow_html=True,
+                    )
+                    for _, article in sub.iterrows():
+                        _story_card(article)
+                    if sub.empty:
+                        st.markdown(
+                            '<div class="tp-empty">No stories here match the '
+                            'current filters.</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with st.container(key="tp_clear_selection"):
+                        st.button(
+                            "Clear selection", key="clear_sel", width="stretch",
+                            help="Clear the selected place (Esc)",
+                        )
+                else:
+                    st.markdown(
+                        '<div class="tp-label">Latest dispatches</div>',
+                        unsafe_allow_html=True,
+                    )
+                    latest = df[df["locality"] != "Goa-wide"].head(12)
+                    if latest.empty:
+                        if total_local == 0:
+                            st.markdown(
+                                '<div class="tp-empty">No dispatches match these '
+                                'filters. Clear a chip above, or scrape more '
+                                'articles.</div>',
+                                unsafe_allow_html=True,
+                            )
+                        else:
+                            st.markdown(
+                                '<div class="tp-empty">No articles yet — run '
+                                '<b>tapal scrape</b> or <b>tapal demo</b>.</div>',
+                                unsafe_allow_html=True,
+                            )
+                    for _, article in latest.iterrows():
+                        _story_card(article)
 
         goa_wide = df[df["locality"] == "Goa-wide"]
         if not goa_wide.empty:

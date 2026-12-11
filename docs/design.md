@@ -23,6 +23,8 @@ tapal/
     router.py      # sql | rag | both
     hooks.py       # hook_line(): one short safe line per article (shared by CLI + UI)
     theme.py       # the two palettes: dark (pitch black) and light (pure white)
+    icons.py       # inline SVG toolbar icons, drawn from scratch
+    bridge.py      # the client-side bridge: map sync, icons, marquee, shortcuts
     settings.py    # persisted UI settings: the chosen model and the theme
     insights.py    # read-only aggregates: overview, hotspots, mix, timeline, sources, sentiment
     brief.py       # briefing: CLI text + briefing_payload() for the dashboard
@@ -96,9 +98,10 @@ a `dashboard_snapshot()` that returns all of them in one call. No LLM is involve
 - One injected CSS block in `app.py` defines the whole design system from the theme
   tokens: typography (Inter + Playfair Display), spacing, cards, chips, panels and the
   header. Everything is class-driven so the app has a single source of style.
-- Header, one row: wordmark, a live ticker, the Refresh data action, a compact
-  System/Light/Dark switch and a settings popover. Provider, model, endpoint and API
-  key live in the popover and in the Ask tab, not in the header.
+- Header, one row: wordmark, a status line, the Refresh data action, a theme icon
+  and a settings icon. Both icons are inline SVG drawn from scratch. The theme icon
+  opens a System/Light/Dark popover; provider, model, endpoint and API key live in
+  the settings popover and in the Ask tab, not in the header.
 - Headline strip: a thin marquee of the latest headlines under the header. It carries no
   interaction weight - the text is `pointer-events: none`, the animation pauses on hover,
   and the latest story is marked.
@@ -111,9 +114,19 @@ a `dashboard_snapshot()` that returns all of them in one call. No LLM is involve
 
 ## Map labels
 One engine places every label. District, taluka, town and story-locality labels
-compete for the same space in that order of importance; a label is kept only when its
-text has not been used yet and it stands clear of the labels already placed. Coincident
-pins are spread apart so none hides another.
+compete for the same space in that order of importance. A label is a *box* sized to its
+text, and a pin is a *circle* sized to its marker, so the two are collided as shapes
+rather than as points. A label blocked by a pin or another label is nudged aside in a
+wider search, never dropped, so no place disappears. Coincident pins are spread apart
+so none hides another.
+
+## The client-side bridge
+`bridge.py` holds the script that runs in a same-origin iframe. It is installed once
+on the parent window and refreshed after each rerun, so it survives a Streamlit rerun
+(replacing the iframe). It never moves a node Streamlit owns - it only positions the
+map controls - because a moved node is lost when Streamlit reconciles the tree. It
+draws the toolbar icons as inline SVG, scrolls the headline ticker with a single copy
+of the headlines, and handles the `/` and `Esc` shortcuts.
 
 ## Map sync
 A small script is injected through a same-origin `components.html` iframe, so it can

@@ -11,6 +11,7 @@ from tapal.mapview import _place_labels
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "src" / "tapal" / "app.py").read_text()
+BRIDGE = (ROOT / "src" / "tapal" / "bridge.py").read_text()
 
 
 # ------------------------------------------------------------------ header
@@ -56,14 +57,19 @@ def test_the_sidebar_puts_filters_before_the_corpus_block():
 # ------------------------------------------------------------------- theme
 
 
-def test_the_theme_switch_is_a_segmented_control():
-    """A radio renders as circles and wraps; a segmented control does not."""
+def test_the_theme_switch_is_one_compact_control():
+    """A three-option block made the toolbar bulky; it is one icon now."""
     switch = SOURCE[SOURCE.index("def _render_theme_switch("):]
     switch = switch[:switch.index("def _provider_health")]
-    assert "st.segmented_control" in switch
+    assert "st.popover" in switch
+    assert "st.segmented_control" not in switch
     assert "st.radio" not in switch
+    # The options live in a module-level tuple next to the switch.
+    assert "THEME_OPTIONS" in SOURCE
     for option in ("System", "Light", "Dark"):
-        assert f'"{option}"' in switch
+        assert f'"{option}"' in SOURCE
+    # The trigger carries no text; the bridge draws the icon.
+    assert '" ",' in switch and "tp_theme_popover" in switch
 
 
 def test_the_theme_preference_defaults_to_system():
@@ -88,13 +94,24 @@ def test_the_streamlit_chrome_is_hidden():
 
 def test_the_popover_glyph_is_removed():
     """Streamlit adds an 'expand_more' glyph to the popover button."""
-    assert "stIconMaterial" in SOURCE
-    assert "cleanPopover" in SOURCE
+    assert "stIconMaterial" in BRIDGE
+    assert "cleanPopover" in BRIDGE
 
 
-def test_the_segmented_control_hides_the_duplicate_emoji():
-    """Streamlit renders an emoji icon next to an emoji label."""
-    assert "stIconEmoji" in SOURCE
+def test_the_toolbar_uses_svg_icons_not_emoji():
+    """OS emoji render differently everywhere; the icons are drawn from scratch."""
+    from tapal.icons import ALL
+
+    assert "\U0001F5A5" not in SOURCE and "\u2699" not in SOURCE
+    for name in ("system", "light", "dark", "settings", "close"):
+        assert name in ALL
+        assert "<svg" in ALL[name]
+        assert 'stroke="currentColor"' in ALL[name]
+    assert 'stroke-width="1.5"' in ALL["settings"]
+    # The bridge injects them into the Streamlit buttons.
+    assert "injectIcons" in BRIDGE
+    assert "tp_theme_popover" in BRIDGE
+    assert "tp_settings_popover" in BRIDGE
 
 
 # ------------------------------------------------------------ map controls
@@ -102,29 +119,23 @@ def test_the_segmented_control_hides_the_duplicate_emoji():
 
 def test_the_bridge_never_moves_streamlit_owned_nodes():
     """Moving a node into another container loses it on the next rerun."""
-    bridge = SOURCE[SOURCE.index("def _render_sync_bridge("):]
-    bridge = bridge[:bridge.index("# -------------------------------------------------------------- model picker")]
-    assert "appendChild" not in bridge
-    assert "insertBefore" not in bridge
-    assert "prepend" not in bridge
+    assert "appendChild" not in BRIDGE
+    assert "insertBefore" not in BRIDGE
+    assert "prepend" not in BRIDGE
 
 
 def test_the_bridge_is_re_entrant():
     """A rerun creates a new iframe; the bridge must survive that."""
-    bridge = SOURCE[SOURCE.index("def _render_sync_bridge("):]
-    bridge = bridge[:bridge.index("# -------------------------------------------------------------- model picker")]
-    assert "__tapalBridge" in bridge
-    assert "existing.refresh()" in bridge
+    assert "__tapalBridge" in BRIDGE
+    assert "existing.refresh()" in BRIDGE
 
 
 def test_the_bridge_drives_the_map_controls():
-    bridge = SOURCE[SOURCE.index("def _render_sync_bridge("):]
-    bridge = bridge[:bridge.index("# -------------------------------------------------------------- model picker")]
     for action in ("zin", "zout", "reset", "pulse"):
-        assert f'"{action}"' in bridge
-    assert "Plotly.relayout" in bridge
-    assert "Plotly.animate" in bridge
-    assert "Plotly.Fx.hover" in bridge
+        assert f'"{action}"' in BRIDGE
+    assert "Plotly.relayout" in BRIDGE
+    assert "Plotly.animate" in BRIDGE
+    assert "Plotly.Fx.hover" in BRIDGE
 
 
 def test_the_map_controls_are_rendered_after_the_chart():
@@ -138,8 +149,8 @@ def test_the_pulse_toggle_is_a_single_control():
     """The duplicate Play/Pause Plotly buttons are gone."""
     mapview = (ROOT / "src" / "tapal" / "mapview.py").read_text()
     assert "updatemenus" not in mapview
-    assert "Pulse: On" in SOURCE
-    assert "Pulse: Off" in SOURCE
+    assert "Pulse: On" in BRIDGE
+    assert "Pulse: Off" in BRIDGE
 
 
 def test_map_controls_float_over_the_canvas():
@@ -154,17 +165,17 @@ def test_labels_never_land_on_a_pin():
     """A label on top of a marker reads as a jumble."""
     labels = _place_labels(
         [(1.0, 1.0, "Margao", 1), (2.0, 2.0, "Bicholim", 1)],
-        occupied=[(1.0, 1.0), (2.0, 2.0)],
+        occupied=[(1.0, 1.0, 0.02), (2.0, 2.0, 0.02)],
     )
     assert labels, "the label should be nudged aside, not dropped"
     for x, y, _text, _priority in labels:
-        for ox, oy in ((1.0, 1.0), (2.0, 2.0)):
-            assert ((x - ox) ** 2 + (y - oy) ** 2) ** 0.5 > 0.029
+        for ox, oy, radius in ((1.0, 1.0, 0.02), (2.0, 2.0, 0.02)):
+            assert ((x - ox) ** 2 + (y - oy) ** 2) ** 0.5 > radius
 
 
 def test_a_blocked_label_is_nudged_not_dropped():
     labels = _place_labels(
-        [(1.0, 1.0, "Margao", 1)], occupied=[(1.0, 1.0)]
+        [(1.0, 1.0, "Margao", 1)], occupied=[(1.0, 1.0, 0.02)]
     )
     assert len(labels) == 1
     assert labels[0][2] == "Margao"
@@ -191,8 +202,10 @@ def test_the_headline_appears_only_in_the_strip():
     strip = SOURCE[SOURCE.index("def _render_headline_strip("):]
     strip = strip[:strip.index("def _render_map_controls")]
     assert "latest" in strip
-    # The duplicate copy of the track carries no LATEST marker.
-    assert "first" in strip and "second" in strip
+    # One copy only: the track is not duplicated, so a screen reader reads
+    # every headline once.
+    assert "second" not in strip
+    assert "tp-marquee-track" in strip
 
 
 def test_the_strip_masks_its_edges():
@@ -204,3 +217,49 @@ def test_headlines_cut_on_a_word_boundary():
     source = SOURCE[SOURCE.index("def _story_card("):]
     source = source[:source.index("def _select_article")]
     assert "rsplit" in source
+
+
+def test_the_ticker_is_a_single_copy():
+    """The duplicated track was 24 DOM items for 12 headlines."""
+    strip = SOURCE[SOURCE.index("def _render_headline_strip("):]
+    strip = strip[:strip.index("def _render_map_controls")]
+    assert strip.count("tp-marquee-track") == 1
+    assert "second" not in strip
+    # The scroll is driven by the bridge instead of a CSS keyframe.
+    assert "tpScroll" not in SOURCE
+    assert "initMarquee" in BRIDGE
+
+
+def test_scroll_containment_is_wired():
+    """The map stays anchored while the feed scrolls in its own pane."""
+    assert "tp_map_pane" in SOURCE
+    assert "tp_feed_pane" in SOURCE
+    assert "position: sticky" in SOURCE
+    assert "overflow-y: auto" in SOURCE
+
+
+def test_filter_chips_and_result_count_exist():
+    assert "def _render_filter_chips" in SOURCE
+    assert "Showing <b>" in SOURCE
+    assert "def _clear_filter" in SOURCE
+    # Each chip clears its own filter.
+    assert "on_click=_clear_filter" in SOURCE
+
+
+def test_search_has_a_clear_button_and_a_keyboard_shortcut():
+    assert "tp_search_clear" in SOURCE
+    assert "search_clear_btn" in SOURCE
+    assert 'event.key === "/"' in BRIDGE
+    assert 'event.key === "Escape"' in BRIDGE
+
+
+def test_compact_mode_exists():
+    assert "compact_cards" in SOURCE
+    assert "tp-compact" in SOURCE
+    assert "applyCompact" in BRIDGE
+
+
+def test_map_clicks_filter_the_feed():
+    """A taluka or district click narrows the dispatch list."""
+    assert 'kind == "taluka"' in SOURCE
+    assert 'kind == "district"' in SOURCE

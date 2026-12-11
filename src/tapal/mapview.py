@@ -109,43 +109,85 @@ def _label_key(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", str(text).lower())
 
 
+# A label is a box, not a point: its width depends on the text and its height
+# on the font size.  Pin markers are circles.  Colliding the two shapes is
+# what stops a caption from landing on a marker.
+# Units per pixel at the default zoom (the map spans ~2.16 projected units
+# over ~724 pixels).
+UNITS_PER_PIXEL = 0.003
+LABEL_CHAR_WIDTH = 5.6
+LABEL_LINE_HEIGHT = 13.0
+
+
+def _label_box(text: str, size: int) -> tuple[float, float]:
+    """Half-width and half-height of a label, in projected units."""
+    half_w = (len(text) * LABEL_CHAR_WIDTH / 2) * UNITS_PER_PIXEL
+    half_h = (LABEL_LINE_HEIGHT / 2) * UNITS_PER_PIXEL * (size / 10.0)
+    return half_w, half_h
+
+
+def _box_hits_point(
+    x: float, y: float, half_w: float, half_h: float, px: float, py: float
+) -> bool:
+    """True when a label box contains a point."""
+    dx = px - x
+    dy = py - y
+    nearest_x = max(-half_w, min(half_w, dx))
+    nearest_y = max(-half_h, min(half_h, dy))
+    return (dx - nearest_x) ** 2 + (dy - nearest_y) ** 2 <= 1e-12
+
+
+def _boxes_overlap(
+    x1: float, y1: float, hw1: float, hh1: float,
+    x2: float, y2: float, hw2: float, hh2: float,
+) -> bool:
+    """True when two label boxes overlap."""
+    return abs(x1 - x2) < (hw1 + hw2) and abs(y1 - y2) < (hh1 + hh2)
+
+
 def _place_labels(
     candidates: list[tuple[float, float, str, int]],
     min_dist: float = 0.075,
-    occupied: list[tuple[float, float]] | None = None,
+    occupied: list[tuple[float, float, float]] | None = None,
     pin_clearance: float = 0.030,
 ) -> list[tuple[float, float, str, int]]:
     """Place map labels without collisions.
 
     ``candidates`` are ``(x, y, text, priority)`` tuples, lower priority
-    first.  A label is kept only when its text has not been used yet and it
-    stands clear of every label already placed.  It must also not land on a
-    pin - a label on top of a marker reads as a jumble - but rather than
-    dropping such a label it is nudged aside first, so no place disappears
-    from the map.  The result is deterministic.
+    first.  A label is kept only when its text has not been used yet and its
+    box does not overlap another label's box or a pin's marker.  A label
+    blocked by a pin is nudged aside first, so no place disappears from the
+    map.  The result is deterministic.
     """
     placed: list[tuple[float, float, str, int]] = []
+    boxes: list[tuple[float, float, float, float]] = []
     used: set[str] = set()
     for x, y, text, priority in sorted(candidates, key=lambda c: (c[3], -len(c[2]))):
         key = _label_key(text)
         if not key or key in used:
             continue
+        size = 12 if priority == 3 else (11 if priority <= 1 else 10)
+        half_w, half_h = _label_box(text, size)
 
         def clashes(px: float, py: float) -> bool:
             if any(
-                (px - lx) ** 2 + (py - ly) ** 2 < min_dist ** 2
-                for lx, ly, _t, _p in placed
+                _boxes_overlap(px, py, half_w, half_h, bx, by, bhw, bhh)
+                for bx, by, bhw, bhh in boxes
             ):
                 return True
-            return bool(occupied) and any(
-                (px - ox) ** 2 + (py - oy) ** 2 < pin_clearance ** 2
-                for ox, oy in occupied
-            )
+            for ox, oy, radius in occupied or []:
+                if _box_hits_point(px, py, half_w, half_h, ox, oy):
+                    return True
+                if ((px - ox) ** 2 + (py - oy) ** 2) ** 0.5 < radius + pin_clearance:
+                    return True
+            return False
 
         if clashes(x, y):
             nudged = None
-            for radius in (0.026, 0.042, 0.058):
-                for angle in range(0, 360, 45):
+            # Search outwards for a clear spot rather than dropping the
+            # label: a missing place is worse than a moved one.
+            for radius in (0.024, 0.034, 0.046, 0.060, 0.076, 0.094, 0.114):
+                for angle in range(0, 360, 30):
                     rad = math.radians(angle)
                     nx = x + radius * math.cos(rad)
                     ny = y + radius * math.sin(rad)
@@ -159,6 +201,7 @@ def _place_labels(
             x, y = nudged
 
         placed.append((x, y, text, priority))
+        boxes.append((x, y, half_w, half_h))
         used.add(key)
     return placed
 
@@ -371,6 +414,7 @@ def goa_map_figure(
                 x=xs, y=ys, mode="lines", fill="toself",
                 fillcolor=fill,
                 line=dict(color=theme.district_line, width=1.6),
+                customdata=[[name, name]],
                 hovertemplate=f"<b>{name} district</b><extra></extra>",
                 showlegend=False,
             ))
@@ -404,6 +448,7 @@ def goa_map_figure(
                 x=xs, y=ys, mode="lines", fill="toself",
                 fillcolor=fill,
                 line=dict(color=line_colour, width=1.0),
+                customdata=[[name, props.get("dtname") or "Goa"]],
                 hovertemplate=(
                     f"<b>{name}</b><br>"
                     f"Taluka · {props.get('dtname') or 'Goa'}<br>"
@@ -524,8 +569,12 @@ def goa_map_figure(
         x, y = project(place_lon[name], place_lat[name])
         candidates.append((x + 0.010, y + 0.008, name, 3))
 
-    # Pin positions are occupied: no label may land on a marker.
-    occupied = list(zip(pin_x, pin_y))
+    # Pin positions are occupied: no label may land on a marker.  The
+    # radius follows the marker size, so a busy pin reserves more room.
+    occupied = [
+        (x, y, size * UNITS_PER_PIXEL)
+        for x, y, size in zip(pin_x, pin_y, pin_size)
+    ]
     placed = _place_labels(candidates, occupied=occupied)
     # The selected place always gets its label, even if it is crowded.
     if selected_locality and selected_locality in story_names:

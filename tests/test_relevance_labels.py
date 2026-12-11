@@ -171,7 +171,8 @@ def test_duplicate_labels_are_collapsed():
     assert len(texts) == len({_label_key(t) for t in texts})
 
 
-def test_colliding_labels_drop_the_lower_priority_one():
+def test_colliding_labels_are_separated():
+    """Labels are boxes: overlapping boxes are nudged, never stacked."""
     candidates = [
         (1.0, 1.0, "North Goa", 0),
         (1.01, 1.01, "Mapusa", 2),
@@ -180,8 +181,11 @@ def test_colliding_labels_drop_the_lower_priority_one():
     placed = _place_labels(candidates)
     texts = [t for _x, _y, t, _p in placed]
     assert "North Goa" in texts
-    assert "Mapusa" not in texts
     assert "Bicholim" in texts
+    # The two close labels end up apart.
+    north = [p for p in placed if p[2] == "North Goa"][0]
+    mapusa = [p for p in placed if p[2] == "Mapusa"][0]
+    assert abs(north[0] - mapusa[0]) + abs(north[1] - mapusa[1]) > 0.02
 
 
 def test_pins_are_spread_apart():
