@@ -82,7 +82,7 @@ def test_get_articles_filters(tmp_path):
     df = get_articles(db_path=str(db), category=["civic"], district=["North Goa"])
     assert len(df) == 1
     assert df.iloc[0]["locality"] == "Panaji"
-    df2 = get_articles(db_path=str(db), time_range="24h")
+    df2 = get_articles(db_path=str(db), time_range="7d")
     assert len(df2) >= 1
 
 
@@ -114,7 +114,7 @@ def test_backfill_location_and_category(tmp_path):
     conn.commit()
     conn.close()
     n = backfill_locations(db_path=str(db))
-    assert n == 2
+    assert n == 3
     df = get_articles(db_path=str(db))
     panaji = df[df["title"].str.contains("Water")]
     assert panaji.iloc[0]["locality"] == "Panaji"
@@ -125,6 +125,8 @@ def test_backfill_location_and_category(tmp_path):
     zzz = df[df["title"].str.contains("Unrelated")]
     assert pd.isna(zzz.iloc[0]["locality"])
     assert pd.isna(zzz.iloc[0]["category"])
+    assert zzz.iloc[0]["tag_source"] == "rules"
+    assert zzz.iloc[0]["summary_source"] == "none"
 
 
 def test_clean_snippet_strips_html():

@@ -28,15 +28,25 @@ def reset_places_cache() -> None:
     _PLACES_CACHE = None
 
 
-def match_place(text: str, places: list[dict[str, Any]] | None = None) -> str | None:
+def match_place(title: str = "", snippet: str = "", places: list[dict[str, Any]] | None = None) -> str | None:
     """Return the place name whose name or alias appears in text (case-insensitive).
 
-    Longest alias wins to avoid short partial matches (e.g. 'goa' inside 'Margao').
-    Returns None when nothing matches.
+    The TITLE is checked first; only if no place matches the title is the
+    snippet consulted.  This keeps the article's own locality (in the title)
+    from being overridden by a longer place name mentioned only in the snippet.
+    Longest alias wins within each field to avoid short partial matches
+    (e.g. 'goa' inside 'Margao').  Returns None when nothing matches.
     """
     if places is None:
         places = load_places()
-    low = text.lower()
+    name = _match_in_text(title, places)
+    if name:
+        return name
+    return _match_in_text(snippet, places)
+
+
+def _match_in_text(text: str, places: list[dict[str, Any]]) -> str | None:
+    low = (text or "").lower()
     best: str | None = None
     best_len = 0
     for p in places:
