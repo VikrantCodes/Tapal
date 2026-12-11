@@ -1,0 +1,582 @@
+"""Model provider abstraction.
+
+Tapal talks to exactly one interface, :class:`Provider`, so the inference
+backend can be swapped with environment variables alone:
+
+    MODEL_PROVIDER=lmstudio   OpenAI-compatible server (LM Studio by default)
+    MODEL_PROVIDER=ollama     Ollama native /api/chat
+    MODEL_PROVIDER=litellm    LiteLLM passthrough (NVIDIA NIM and friends)
+
+Why more than one transport
+---------------------------
+LM Studio and Ollama both speak the OpenAI wire format, but Ollama's
+``/v1`` endpoint cannot switch off the Liquid LFM model's chain-of-thought:
+the reasoning lands in a ``reasoning`` field and the ``content`` field stays
+empty, so every structured call fails.  Ollama's *native* ``/api/chat``
+endpoint accepts ``think: false`` and a JSON-Schema ``format`` and works
+reliably, so the Ollama provider uses that transport while LM Studio uses
+the OpenAI Python SDK.
+
+No provider assumes that structured output works: :meth:`Provider.json_schema`
+is probed at runtime and the result is reported, not assumed.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+import requests
+
+from tapal.config import (
+    LLM_TIMEOUT,
+    MODEL_API_KEY,
+    MODEL_BASE_URL,
+    MODEL_NAME,
+    MODEL_PROVIDER,
+    NVIDIA_NIM_API_KEY,
+    OLLAMA_BASE_URL,
+    OLLAMA_MODEL,
+)
+
+logger = logging.getLogger("tapal.providers")
+
+PROVIDER_NAMES = ("lmstudio", "ollama", "litellm")
+
+# Ollama exposes these on its native API; other OpenAI-compatible servers
+# use /v1/models.
+_OLLAMA_NATIVE_MODELS = "/api/tags"
+_OPENAI_MODELS = "/v1/models"
+
+
+@dataclass
+class Health:
+    """Result of a provider health check."""
+
+    provider: str
+    base_url: str
+    ok: bool
+    detail: str = ""
+    models: list[str] = field(default_factory=list)
+    error: str | None = None
+
+    def summary(self) -> str:
+        state = "OK" if self.ok else "FAIL"
+        text = f"[{state}] {self.provider} @ {self.base_url}"
+        if self.detail:
+            text += f" - {self.detail}"
+        if self.error:
+            text += f"\n       error: {self.error}"
+        if self.models:
+            text += f"\n       models: {', '.join(self.models)}"
+        return text
+
+
+@dataclass
+class Completion:
+    """A normalised completion, independent of the provider that produced it."""
+
+    text: str
+    model: str
+    latency_s: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    reasoning: str = ""
+    finish_reason: str = ""
+    raw: Any = None
+
+    @property
+    def tokens_per_second(self) -> float:
+        if self.latency_s <= 0 or self.completion_tokens <= 0:
+            return 0.0
+        return self.completion_tokens / self.latency_s
+
+
+class ProviderError(RuntimeError):
+    """Raised when a provider call fails, with an actionable message."""
+
+
+class Provider:
+    """Base class for inference providers."""
+
+    name = "base"
+
+    def __init__(self, base_url: str = "", model: str = "") -> None:
+        self.base_url = base_url
+        self.model = model
+
+    # -- introspection ------------------------------------------------------
+    def list_models(self) -> list[str]:
+        raise NotImplementedError
+
+    def health(self) -> Health:
+        """Check that the endpoint is reachable and list the models it serves."""
+        try:
+            models = self.list_models()
+        except Exception as exc:  # noqa: BLE001
+            return Health(
+                provider=self.name,
+                base_url=self.base_url,
+                ok=False,
+                detail="endpoint unreachable",
+                error=str(exc),
+            )
+        detail = "reachable"
+        if self.model and models and self.model not in models:
+            detail = (
+                f"reachable, but model '{self.model}' is not loaded "
+                f"(available: {', '.join(models)})"
+            )
+            return Health(self.name, self.base_url, False, detail, models)
+        return Health(self.name, self.base_url, True, detail, models)
+
+    # -- generation ---------------------------------------------------------
+    def complete(
+        self,
+        messages: list[dict],
+        *,
+        model: str | None = None,
+        json_schema: dict | None = None,
+        temperature: float = 0.1,
+        max_tokens: int = 500,
+        timeout: float | None = None,
+    ) -> Completion:
+        raise NotImplementedError
+
+    # -- capability probing -------------------------------------------------
+    def json_schema(
+        self,
+        model: str | None = None,
+        *,
+        prompt: str = "Return a JSON object with a single string field 'answer'.",
+        timeout: float | None = None,
+    ) -> dict:
+        """Probe whether this provider honours a JSON Schema.
+
+        Returns a dict with ``supported`` (bool | None), ``valid`` (bool),
+        ``error`` and the raw ``content``.  ``supported`` is None when the
+        probe could not be run at all.
+        """
+        schema = {
+            "type": "object",
+            "properties": {"answer": {"type": "string"}},
+            "required": ["answer"],
+            "additionalProperties": False,
+        }
+        try:
+            result = self.complete(
+                [{"role": "user", "content": prompt}],
+                model=model,
+                json_schema=schema,
+                temperature=0.0,
+                max_tokens=64,
+                timeout=timeout,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "provider": self.name,
+                "model": model or self.model,
+                "supported": None,
+                "valid": False,
+                "error": str(exc),
+                "content": "",
+            }
+        content = (result.text or "").strip()
+        parsed = _parse_json_object(content)
+        valid = parsed is not None and isinstance(parsed.get("answer"), str)
+        return {
+            "provider": self.name,
+            "model": result.model,
+            "supported": True,
+            "valid": valid,
+            "error": None if valid else f"response was not schema-shaped: {content[:160]!r}",
+            "content": content,
+        }
+
+
+def _parse_json_object(text: str) -> dict | None:
+    """Parse a JSON object from text, tolerating code fences and prose."""
+    if not text:
+        return None
+    candidate = text.strip()
+    if candidate.startswith("```"):
+        candidate = candidate.strip("`")
+        if candidate.lower().startswith("json"):
+            candidate = candidate[4:]
+    try:
+        obj = json.loads(candidate)
+        return obj if isinstance(obj, dict) else None
+    except Exception:  # noqa: BLE001
+        pass
+    start = candidate.find("{")
+    end = candidate.rfind("}")
+    if start != -1 and end > start:
+        try:
+            obj = json.loads(candidate[start : end + 1])
+            return obj if isinstance(obj, dict) else None
+        except Exception:  # noqa: BLE001
+            return None
+    return None
+
+
+def _strip_reasoning(text: str) -> str:
+    """Remove <think> blocks that some servers leave inside the content."""
+    import re
+
+    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
+
+
+class OpenAICompatibleProvider(Provider):
+    """Any server that speaks the OpenAI wire format (LM Studio by default).
+
+    Uses the official OpenAI Python SDK.  Structured output is requested with
+    ``response_format={"type": "json_schema", ...}``; servers that do not
+    implement it will reject the request, which is reported as a capability
+    failure rather than silently ignored.
+    """
+
+    name = "lmstudio"
+
+    def __init__(
+        self,
+        base_url: str = MODEL_BASE_URL,
+        model: str = MODEL_NAME,
+        api_key: str = MODEL_API_KEY,
+    ) -> None:
+        super().__init__(base_url=base_url, model=model)
+        self.api_key = api_key or "lm-studio"
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                from openai import OpenAI
+            except Exception as exc:  # noqa: BLE001
+                raise ProviderError(
+                    "The 'openai' package is required for this provider. "
+                    f"Install it with: pip install openai ({exc})"
+                ) from exc
+            self._client = OpenAI(
+                base_url=self.base_url or MODEL_BASE_URL,
+                api_key=self.api_key,
+                timeout=LLM_TIMEOUT,
+                max_retries=0,
+            )
+        return self._client
+
+    def list_models(self) -> list[str]:
+        client = self._get_client()
+        try:
+            listing = client.models.list()
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(
+                f"Could not list models at {self.base_url}. Is the server running? ({exc})"
+            ) from exc
+        return sorted({getattr(m, "id", "") for m in getattr(listing, "data", []) if getattr(m, "id", "")})
+
+    def complete(
+        self,
+        messages: list[dict],
+        *,
+        model: str | None = None,
+        json_schema: dict | None = None,
+        temperature: float = 0.1,
+        max_tokens: int = 500,
+        timeout: float | None = None,
+    ) -> Completion:
+        client = self._get_client()
+        chosen = model or self.model
+        if not chosen:
+            raise ProviderError(
+                "No model selected. Set MODEL_NAME to the id the server "
+                f"reports at {self.base_url}/v1/models "
+                "(LM Studio: the folder name of the loaded model)."
+            )
+        kwargs: dict[str, Any] = {
+            "model": chosen,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        if json_schema is not None:
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": json_schema.get("title", "tapal_schema"),
+                    "schema": json_schema,
+                    "strict": True,
+                },
+            }
+        started = time.perf_counter()
+        try:
+            response = client.chat.completions.create(**kwargs)
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(f"{self.name} call to '{chosen}' failed: {exc}") from exc
+        elapsed = time.perf_counter() - started
+
+        choice = response.choices[0]
+        message = choice.message
+        content = getattr(message, "content", None) or ""
+        reasoning = (
+            getattr(message, "reasoning_content", None)
+            or getattr(message, "reasoning", None)
+            or ""
+        )
+        usage = getattr(response, "usage", None)
+        return Completion(
+            text=_strip_reasoning(content),
+            model=getattr(response, "model", chosen) or chosen,
+            latency_s=elapsed,
+            prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+            completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+            reasoning=reasoning or "",
+            finish_reason=getattr(choice, "finish_reason", "") or "",
+            raw=response,
+        )
+
+
+class OllamaProvider(Provider):
+    """Ollama's native /api/chat transport.
+
+    The native endpoint is used on purpose: it is the only one that honours
+    ``think: false``, without which the Liquid LFM model spends its whole
+    token budget on chain-of-thought and never emits content.
+    """
+
+    name = "ollama"
+
+    def __init__(self, base_url: str = OLLAMA_BASE_URL, model: str = OLLAMA_MODEL) -> None:
+        super().__init__(base_url=base_url, model=model)
+
+    def list_models(self) -> list[str]:
+        try:
+            response = requests.get(
+                f"{self.base_url.rstrip('/')}{_OLLAMA_NATIVE_MODELS}", timeout=10
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(
+                f"Could not reach Ollama at {self.base_url}. Is 'ollama serve' running? ({exc})"
+            ) from exc
+        return sorted({m.get("name", "") for m in payload.get("models", []) if m.get("name")})
+
+    def complete(
+        self,
+        messages: list[dict],
+        *,
+        model: str | None = None,
+        json_schema: dict | None = None,
+        temperature: float = 0.1,
+        max_tokens: int = 500,
+        timeout: float | None = None,
+    ) -> Completion:
+        chosen = model or self.model
+        if not chosen:
+            raise ProviderError(
+                "No model selected. Set OLLAMA_MODEL (or MODEL_NAME) to a tag "
+                f"available at {self.base_url}/api/tags."
+            )
+        body: dict[str, Any] = {
+            "model": chosen,
+            "stream": False,
+            "think": False,
+            "messages": messages,
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+            },
+        }
+        if json_schema is not None:
+            body["format"] = json_schema
+        started = time.perf_counter()
+        try:
+            response = requests.post(
+                f"{self.base_url.rstrip('/')}/api/chat",
+                json=body,
+                timeout=timeout or LLM_TIMEOUT,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(f"ollama call to '{chosen}' failed: {exc}") from exc
+        elapsed = time.perf_counter() - started
+
+        message = payload.get("message", {}) or {}
+        content = message.get("content") or ""
+        reasoning = message.get("thinking") or message.get("reasoning") or ""
+        return Completion(
+            text=_strip_reasoning(content),
+            model=payload.get("model", chosen) or chosen,
+            latency_s=elapsed,
+            prompt_tokens=int(payload.get("prompt_eval_count", 0) or 0),
+            completion_tokens=int(payload.get("eval_count", 0) or 0),
+            reasoning=reasoning or "",
+            finish_reason=payload.get("done_reason", "") or "",
+            raw=payload,
+        )
+
+
+class LiteLLMProvider(Provider):
+    """LiteLLM passthrough, used for hosted providers such as NVIDIA NIM."""
+
+    name = "litellm"
+
+    def __init__(self, base_url: str = "", model: str = "") -> None:
+        super().__init__(base_url=base_url, model=model)
+        self._litellm = None
+
+    def _get(self):
+        if self._litellm is None:
+            try:
+                import litellm
+            except Exception as exc:  # noqa: BLE001
+                raise ProviderError(
+                    f"LiteLLM is not installed ({exc}). pip install litellm"
+                ) from exc
+            litellm.drop_params = True
+            self._litellm = litellm
+        return self._litellm
+
+    def list_models(self) -> list[str]:
+        # LiteLLM has no model listing endpoint; report what we are configured
+        # with instead of pretending to enumerate.
+        return [self.model] if self.model else []
+
+    def health(self) -> Health:
+        try:
+            self._get()
+        except Exception as exc:  # noqa: BLE001
+            return Health(self.name, self.base_url or "n/a", False, "litellm unavailable", error=str(exc))
+        return Health(
+            self.name,
+            self.base_url or "n/a",
+            True,
+            "litellm importable" + (f", model {self.model}" if self.model else ""),
+            self.list_models(),
+        )
+
+    def complete(
+        self,
+        messages: list[dict],
+        *,
+        model: str | None = None,
+        json_schema: dict | None = None,
+        temperature: float = 0.1,
+        max_tokens: int = 500,
+        timeout: float | None = None,
+    ) -> Completion:
+        litellm = self._get()
+        chosen = model or self.model
+        if not chosen:
+            raise ProviderError("No model selected. Set MODEL_NAME or a per-role model.")
+        kwargs: dict[str, Any] = {
+            "model": chosen,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "timeout": timeout or LLM_TIMEOUT,
+            "api_key": NVIDIA_NIM_API_KEY or None if chosen.startswith("nvidia_nim/") else None,
+        }
+        if self.base_url:
+            kwargs["api_base"] = self.base_url
+        if json_schema is not None:
+            kwargs["response_format"] = json_schema
+        started = time.perf_counter()
+        try:
+            response = litellm.completion(**kwargs)
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(f"litellm call to '{chosen}' failed: {exc}") from exc
+        elapsed = time.perf_counter() - started
+        choice = response.choices[0]
+        message = choice.message
+        content = getattr(message, "content", None) or ""
+        reasoning = getattr(message, "reasoning_content", None) or ""
+        usage = getattr(response, "usage", None)
+        return Completion(
+            text=_strip_reasoning(content),
+            model=getattr(response, "model", chosen) or chosen,
+            latency_s=elapsed,
+            prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+            completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+            reasoning=reasoning or "",
+            finish_reason=getattr(getattr(choice, "finish_reason", ""), "value", "") or "",
+            raw=response,
+        )
+
+
+_PROVIDERS = {
+    "lmstudio": OpenAICompatibleProvider,
+    "openai": OpenAICompatibleProvider,
+    "ollama": OllamaProvider,
+    "litellm": LiteLLMProvider,
+}
+
+
+def _env(name: str, fallback: str = "") -> str:
+    """Read an environment variable at call time.
+
+    The provider settings are read on every call rather than frozen at import
+    time, so switching provider or model is a matter of setting the
+    environment, with no restart of the importing process required.
+    """
+    return os.environ.get(name, fallback).strip()
+
+
+def get_provider(name: str | None = None, model: str | None = None) -> Provider:
+    """Return the configured provider.
+
+    The provider is selected by ``MODEL_PROVIDER`` unless ``name`` is given.
+    """
+    key = (name or _env("MODEL_PROVIDER", MODEL_PROVIDER) or "ollama").lower()
+    if key not in _PROVIDERS:
+        raise ProviderError(
+            f"Unknown provider '{key}'. Known providers: {', '.join(PROVIDER_NAMES)}."
+        )
+    cls = _PROVIDERS[key]
+    if cls is OpenAICompatibleProvider:
+        return cls(
+            base_url=_env("MODEL_BASE_URL", MODEL_BASE_URL),
+            model=model or _env("MODEL_NAME", MODEL_NAME),
+            api_key=_env("MODEL_API_KEY", MODEL_API_KEY) or "lm-studio",
+        )
+    if cls is OllamaProvider:
+        return cls(
+            base_url=_env("OLLAMA_BASE_URL", OLLAMA_BASE_URL),
+            model=model or _env("OLLAMA_MODEL", OLLAMA_MODEL),
+        )
+    return cls(base_url="", model=model or _env("MODEL_NAME", MODEL_NAME))
+
+
+
+def provider_health(name: str | None = None) -> Health:
+    """Health check for one provider (the configured one by default)."""
+    try:
+        provider = get_provider(name)
+    except ProviderError as exc:
+        return Health(name or MODEL_PROVIDER, MODEL_BASE_URL, False, "configuration error", error=str(exc))
+    return provider.health()
+
+
+def all_provider_health() -> list[Health]:
+    """Health check for every known provider, so a misconfiguration is obvious."""
+    results = []
+    for name in ("lmstudio", "ollama", "litellm"):
+        try:
+            results.append(provider_health(name))
+        except Exception as exc:  # noqa: BLE001
+            results.append(Health(name, "", False, "check failed", error=str(exc)))
+    return results
+
+
+def resolve_model(provider: Provider, role_model: str = "") -> str:
+    """Resolve the model id to use: an explicit role model wins over the default."""
+    if role_model:
+        return role_model
+    return provider.model

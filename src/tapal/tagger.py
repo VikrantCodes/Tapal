@@ -1,13 +1,14 @@
-"""Tagger: single-label classification via native Ollama /api/chat.
+"""Tagger: single-label classification through the configured provider.
 
-Calls Ollama directly with an enum ``format`` schema (no LiteLLM for tagging;
-LiteLLM is reserved for summaries and the router).  Few-shot examples are sent
-as real chat turns.  The model must return exactly one category word from
-CATEGORIES; anything else (echo of the instruction, multiple labels, empty,
-non-JSON) is a failure and falls back to keyword rules.
+The provider is chosen by ``MODEL_PROVIDER`` (see :mod:`tapal.providers`), so
+the same code tags with LM Studio's Gemma, with Ollama's Liquid LFM, or with
+any other OpenAI-compatible server.  The request asks for a JSON Schema with
+an enum of the allowed categories; the model must return exactly one
+category word.  Anything else (echo of the instruction, multiple labels,
+empty, non-JSON) is a failure and falls back to keyword rules.
 
-Locality and sentiment are never assigned by the LLM: locality comes from the
-keyword place matcher and sentiment from classify_rules.
+Locality and sentiment are never assigned by the LLM: locality comes from
+the keyword place matcher and sentiment from classify_rules.
 """
 
 from __future__ import annotations
@@ -16,9 +17,8 @@ import json
 import re
 from typing import Any
 
-import requests
-
-from tapal.config import CATEGORIES, LLM_TIMEOUT, OLLAMA_API_BASE, OLLAMA_TAG
+from tapal.config import CATEGORIES, LLM_TIMEOUT
+from tapal.providers import ProviderError, get_provider, resolve_model
 
 CLASSIFY_EXAMPLES: list[tuple[str, str, str]] = [
     ("Panaji water supply plan", "Panaji plans alternative water supply.", "civic"),
@@ -81,38 +81,35 @@ def _parse_label(text: str) -> str | None:
     return None
 
 
-def label_category(title: str, snippet: str) -> str | None:
+def label_category(title: str, snippet: str, provider=None, model: str | None = None) -> str | None:
     """Return a single category from CATEGORIES, or None if the model fails.
 
     Never raises; network/parse errors degrade gracefully to None so the
     caller can fall back to keyword rules.
     """
     messages = _messages(title, snippet)
-    body = {
-        "model": OLLAMA_TAG,
-        "stream": False,
-        "think": False,
-        "messages": messages,
-        "format": SCHEMA,
-        "options": {"temperature": 0, "num_predict": 24},
-    }
     try:
-        r = requests.post(
-            f"{OLLAMA_API_BASE.rstrip('/')}/api/chat",
-            json=body,
+        active = provider or get_provider()
+    except ProviderError:
+        return None
+    chosen = model or resolve_model(active)
+    if not chosen:
+        return None
+    try:
+        result = active.complete(
+            messages,
+            model=chosen,
+            json_schema=SCHEMA,
+            temperature=0.0,
+            max_tokens=64,
             timeout=LLM_TIMEOUT,
         )
-        r.raise_for_status()
     except Exception:
         return None
-    try:
-        data = r.json()
-    except Exception:
-        return None
-    content = (data.get("message", {}) or {}).get("content") or ""
-    return _parse_label(content)
+    return _parse_label(result.text)
 
 
 def label_is_echo(text: str) -> bool:
     """True when the output is the instruction echo (a known failure mode)."""
     return text.strip() == _ECHO
+

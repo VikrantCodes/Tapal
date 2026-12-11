@@ -15,15 +15,42 @@ CHAT_MODEL = os.getenv("CHAT_MODEL", "nvidia_nim/meta/llama-3.1-70b-instruct")
 BATCH_SIZE = int(os.getenv("BATCH_SIZE", "10"))
 TOP_K = int(os.getenv("TOP_K", "5"))
 
+# --- Model provider abstraction --------------------------------------------
+# The active inference provider is chosen purely by environment variables, so
+# no business logic has to change when the model server changes.
+#
+#   MODEL_PROVIDER=lmstudio   OpenAI-compatible server (LM Studio by default)
+#   MODEL_PROVIDER=ollama     Ollama native /api/chat
+#   MODEL_PROVIDER=litellm    LiteLLM passthrough (NVIDIA NIM and friends)
+#
+# MODEL_NAME is the model id the server knows: LM Studio exposes the folder
+# name of the loaded model, for example "gemma-4-e4b-it".
+MODEL_PROVIDER = os.getenv("MODEL_PROVIDER", "ollama").strip().lower()
+MODEL_NAME = os.getenv("MODEL_NAME", "").strip()
+MODEL_BASE_URL = os.getenv("MODEL_BASE_URL", "http://localhost:1234/v1").rstrip("/")
+# LM Studio accepts any non-empty key; the value is never checked remotely.
+MODEL_API_KEY = os.getenv("MODEL_API_KEY", "lm-studio")
+
 # Ollama (local, default provider). TAG default is the Liquid LFM model.
-OLLAMA_API_BASE = os.getenv("OLLAMA_API_BASE", "http://localhost:11434")
+# OLLAMA_BASE_URL is the new name; OLLAMA_API_BASE is kept as a fallback so
+# existing .env files keep working.
+OLLAMA_BASE_URL = os.getenv(
+    "OLLAMA_BASE_URL", os.getenv("OLLAMA_API_BASE", "http://localhost:11434")
+).rstrip("/")
+OLLAMA_API_BASE = OLLAMA_BASE_URL
 OLLAMA_TAG = os.getenv("OLLAMA_TAG", "lfm3:1.7b")
-ENRICH_MODEL = os.getenv("ENRICH_MODEL", f"ollama_chat/{OLLAMA_TAG}")
-ROUTER_MODEL = os.getenv("ROUTER_MODEL", f"ollama_chat/{OLLAMA_TAG}")
-ANSWER_MODEL = os.getenv("ANSWER_MODEL", f"ollama_chat/{OLLAMA_TAG}")
-FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", f"ollama_chat/{OLLAMA_TAG}")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", OLLAMA_TAG).strip()
+
+# Per-role model overrides. Empty means "use the provider's default model",
+# which keeps the provider abstraction meaningful: a role is never tied to a
+# concrete backend.
+ENRICH_MODEL = os.getenv("ENRICH_MODEL", "").strip()
+ROUTER_MODEL = os.getenv("ROUTER_MODEL", "").strip()
+ANSWER_MODEL = os.getenv("ANSWER_MODEL", "").strip()
+FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "").strip()
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
 EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "default")  # default | ollama
+
 # RAG distance thresholds (cosine distance, 0..2, lower = more similar).
 # A hit is accepted if distance <= RAG_STRICT, OR distance <= RAG_LOOSE AND at
 # least one content word of the query appears as a whole word in the hit's

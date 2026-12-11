@@ -25,23 +25,68 @@ git clone <repo>
 cd tapal
 python3.11 -m venv .venv && source .venv/bin/activate
 cp .env.example .env
-# Ollama is the default LLM provider. Start Ollama and pull the model:
-#   ollama serve
-#   ollama pull lfm3:1.7b   # Liquid LFM (default OLLAMA_TAG)
-# Edit .env if you want a different model or NVIDIA NIM instead.
 make install          # installs the package plus the pinned requirements
 ```
 
 The dashboard, filters, briefing and insights all work without an LLM. If LiteLLM or
 ChromaDB cannot be imported, Tapal says so in the UI and keeps running.
 
+### Model providers
+
+Tapal talks to one interface, so the inference backend is switched with environment
+variables alone — no code changes.
+
+| Provider | Transport | Notes |
+|---|---|---|
+| `lmstudio` | OpenAI Python SDK | **Primary local provider.** LM Studio runs natively on macOS. |
+| `ollama` | Ollama native `/api/chat` | Fallback and benchmark baseline. |
+| `litellm` | LiteLLM | Hosted providers such as NVIDIA NIM. |
+
+**LM Studio (primary):**
+
+```bash
+# 1. Start LM Studio, load Gemma 4 E4B or Gemma 3n E4B
+# 2. Start the local server (Developer tab) -> http://localhost:1234/v1
+# 3. Copy the model id from http://localhost:1234/v1/models
+export MODEL_PROVIDER=lmstudio
+export MODEL_NAME=gemma-4-e4b-it
+export MODEL_BASE_URL=http://localhost:1234/v1
+export MODEL_API_KEY=lm-studio
+```
+
+**Ollama (fallback):**
+
+```bash
+ollama serve && ollama pull lfm3:1.7b
+export MODEL_PROVIDER=ollama
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL=lfm3:1.7b
+```
+
+Put these in `.env` so they are picked up automatically.
+
+> **Why two transports?** LM Studio speaks the OpenAI wire format and is driven with the
+> OpenAI Python SDK. Ollama also speaks it, but its `/v1` endpoint cannot switch off the
+> Liquid LFM model's chain-of-thought — the reasoning lands in a `reasoning` field and
+> `content` stays empty, so every structured call fails. Ollama's *native* `/api/chat`
+> endpoint accepts `think: false` and a JSON-Schema `format`, so that is the transport
+> used for Ollama.
+
+Structured output is **not assumed**. `tapal schema-check` probes the server and reports
+whether a JSON Schema is actually honoured:
+
+```bash
+tapal providers       # health of every provider, with the models each one serves
+tapal schema-check    # does each model really enforce the JSON Schema?
+```
+
 ### Scrape and enrich
 
 ```bash
 tapal scrape          # fetches from Navhind Times, TOI Goa, goa.gov.in (Herald/Goan logged if unreachable)
 tapal backfill        # keyword location/category for stored articles
-tapal enrich          # tags articles via LiteLLM -> local Ollama (needs Ollama running)
-tapal check-models    # verifies Ollama + model tag + a JSON test call per role
+tapal enrich          # tags articles with the configured provider
+tapal check-models    # verifies the provider, the model id and a JSON test call per role
 ```
 
 ### Dashboard
@@ -72,16 +117,32 @@ restarts; `tapal progress` prints them from the terminal.
 tapal demo            # loads data/sample_articles.csv into .cache/demo.db and starts the dashboard
 ```
 
-### With Docker
+### With Docker (optional)
+
+Docker is **not** required — the app is pure Python and the native virtualenv setup above
+is the recommended path. The container image contains exactly one service (the
+dashboard); SQLite, ChromaDB and the XP database are files in a volume, and the model
+server stays on the host because neither LM Studio nor Ollama can run in a macOS
+container.
 
 ```bash
-# add NVIDIA_NIM_API_KEY to .env if using NIM; Ollama runs on the host
+# LM Studio or Ollama runs on the HOST, so the container must use
+# host.docker.internal - localhost inside a container is the container.
+export MODEL_PROVIDER=lmstudio
+export MODEL_NAME=gemma-4-e4b-it
+export MODEL_BASE_URL=http://host.docker.internal:1234/v1
+
 make docker-up
 # or
 docker compose up
 ```
 
-The dashboard is available on http://localhost:8501. `.cache` is mounted so the SQLite database and Chroma index persist across restarts.
+The dashboard is on http://localhost:8501. The named volume `tapal-cache` keeps the
+SQLite database, the Chroma index and the XP database across restarts.
+
+See **[docs/deployment.md](docs/deployment.md)** for the full Docker rationale, the
+native macOS walkthrough, and the Render production deployment (persistent disk plus
+a separately hosted inference endpoint).
 
 ### CLI
 
@@ -101,11 +162,52 @@ tapal brief --json   # the same briefing as structured JSON
 tapal insights       # hotspots, category mix, source health (no LLM)
 tapal progress       # XP, level, daily streak and badges
 tapal search "<text>" --debug   # raw distances, threshold, embedder, metric
-tapal check-models    # verify Ollama reachability and model tag
+tapal check-models    # verify the provider, the model id and a JSON call per role
+tapal providers       # health of every provider and the models each one serves
+tapal schema-check    # probe whether each model really honours a JSON Schema
+tapal bench --model lmstudio:gemma-4-e4b-it --model ollama:lfm3:1.7b
 tapal demo            # demo mode with synthetic data
 tapal reset --yes     # delete .cache/tapal.db, .cache/chroma and the progress db
 tapal doctor          # database/index/progress health summary
 ```
+
+## Benchmarking models
+
+`tapal bench` compares candidate models on the same curated dataset and writes
+structured JSON results.
+
+```bash
+tapal bench \
+  --model lmstudio:gemma-4-e4b-it \
+  --model lmstudio:gemma-3n-e4b-it \
+  --model ollama:lfm3:1.7b \
+  --baseline lfm3:1.7b
+```
+
+Metrics per model:
+
+| Metric | Meaning |
+|---|---|
+| `valid_json_rate` | did the answer parse as the requested shape? |
+| `accuracy`, `precision`, `recall`, `F1` | category against the curated label, per class and macro |
+| `locality_accuracy` | the right Goa locality was extracted |
+| `no_locality_accuracy` | stories with no Goa locality were not given one |
+| `summary_consistency` | the summary invents no number or entity that the source lacks |
+| `latency_median_s`, `latency_p95_s` | seconds per call |
+| `tokens_per_second` | generation speed |
+| `server_memory_mb` | resident memory of the serving process |
+
+**Ground truth is genuinely curated.** `data/bench_gold.csv` holds 49 articles whose
+labels were assigned by reading the title and snippet — not by a model and not by the
+keyword rules (which would make the comparison circular). The labels live in
+`scripts/build_bench_gold.py`, which regenerates the CSV from the article database.
+
+Results are written to `.cache/benchmarks/benchmark-<timestamp>.json` (plus
+`benchmark-latest.json`).
+
+> **The benchmark never switches the model.** It reports a recommendation; changing
+> `MODEL_NAME` is a manual decision. Until a candidate shows a real improvement, the
+> current model stays.
 
 ## Architecture
 
@@ -199,7 +301,7 @@ Boundary files (`data/goa_state.geojson`, `data/goa_districts.geojson`, `data/go
 ## Stack
 
 Python 3.11/3.12, requests, BeautifulSoup4, feedparser, pandas, SQLite, Pydantic, LiteLLM,
-ChromaDB, Plotly, Streamlit, Typer, python-dotenv, pytest, Docker.
+OpenAI SDK, ChromaDB, Plotly, Streamlit, Typer, python-dotenv, pytest, Docker (optional).
 
 ### Dependency pins and why they exist
 

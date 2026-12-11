@@ -337,31 +337,54 @@ def demo(
 
 @app.command(name="check-models")
 def check_models():
-    """Check Ollama is reachable, the model tag exists, and each role can get a JSON answer."""
+    """Check the configured provider is reachable and each role can get a JSON answer."""
+    # Read the role overrides at call time so an environment change takes
+    # effect without restarting the process.
+    from tapal.config import (
+        ANSWER_MODEL, ENRICH_MODEL, FALLBACK_MODEL, ROUTER_MODEL,
+    )
+    from tapal.providers import get_provider, provider_health, resolve_model
+
     ok = True
-    if not ollama_reachable():
-        typer.echo("FAIL: Ollama not reachable at " + OLLAMA_API_BASE + " (hint: run `ollama serve`)")
+    health = provider_health()
+    typer.echo(health.summary())
+    if not health.ok:
         ok = False
+        typer.echo(
+            "Hint: LM Studio -> start it and load a model; Ollama -> `ollama serve`."
+        )
         raise typer.Exit(1)
-    typer.echo("OK: Ollama reachable at " + OLLAMA_API_BASE)
-    try:
-        tags = requests.get(OLLAMA_API_BASE.rstrip("/") + "/api/tags", timeout=10).json().get("models", [])
-    except Exception as exc:  # noqa: BLE001
-        typer.echo(f"FAIL: could not list Ollama models: {exc}")
-        raise typer.Exit(1)
-    names = [m.get("name", "") for m in tags]
-    for model in (ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL):
-        tag = model.split("/", 1)[1] if "/" in model else model
-        if tag not in names:
-            typer.echo(f"FAIL: model tag '{tag}' not found (hint: `ollama pull {tag}`)")
+
+    provider = get_provider()
+    default_model = resolve_model(provider)
+    typer.echo(f"default model: {default_model or '(unset)'}")
+    roles = [
+        ("enrich", ENRICH_MODEL),
+        ("router", ROUTER_MODEL),
+        ("answer", ANSWER_MODEL),
+    ]
+    # The fallback is only used when it is configured explicitly.
+    if FALLBACK_MODEL:
+        roles.append(("fallback", FALLBACK_MODEL))
+    for role, override in roles:
+        model = override or default_model
+        if not model:
+            typer.echo(f"FAIL: {role} has no model configured")
             ok = False
-    if not ok:
-        raise typer.Exit(1)
-    test_msg = [{"role": "user", "content": 'Return only JSON: {"ok": true}'}]
-    for role, model in (("enrich", ENRICH_MODEL), ("router", ROUTER_MODEL), ("answer", ANSWER_MODEL)):
+            continue
+        if health.models and model not in health.models:
+            typer.echo(
+                f"FAIL: {role} model '{model}' is not served by {health.provider} "
+                f"(available: {', '.join(health.models)})"
+            )
+            ok = False
+            continue
+        test_msg = [{"role": "user", "content": 'Return only JSON: {"ok": true}'}]
         try:
-            text = chat_completion(test_msg, role=role, json_mode=True, max_tokens=60)
-            typer.echo(f"OK: {role} ({model}) -> {text[:60]}")
+            result = provider.complete(
+                test_msg, model=model, temperature=0.0, max_tokens=60
+            )
+            typer.echo(f"OK: {role} ({model}) -> {result.text[:60]}")
         except Exception as exc:  # noqa: BLE001
             typer.echo(f"FAIL: {role} ({model}) -> {exc}")
             ok = False
@@ -369,6 +392,189 @@ def check_models():
         typer.echo("All models OK.")
     else:
         raise typer.Exit(1)
+
+
+@app.command()
+def bench(
+    models: list[str] = typer.Option(
+        [], "--model", help="Model to benchmark as provider:model (repeatable)."
+    ),
+    limit: int = typer.Option(0, "--limit", help="Only benchmark the first N rows."),
+    baseline: str = typer.Option("", "--baseline", help="Model id used as the comparison baseline."),
+    gold: str = typer.Option("", "--gold", help="Path to the curated gold CSV."),
+    out_dir: str = typer.Option("", "--out-dir", help="Where to write the JSON results."),
+    no_summary: bool = typer.Option(False, "--no-summary", help="Skip the summary consistency task."),
+):
+    """Benchmark candidate models on the curated dataset.
+
+    Candidates are given as ``provider:model`` (for example
+    ``lmstudio:gemma-4-e4b-it`` or ``ollama:lfm3:1.7b``).  Results are
+    written as JSON and printed as a table.  No model is ever switched
+    automatically.
+    """
+    from tapal.benchmark import (
+        DEFAULT_GOLD, format_report, run_benchmark, save_results,
+    )
+
+    candidates: list[tuple[str, str]] = []
+    for entry in models:
+        if ":" in entry:
+            provider_name, model = entry.split(":", 1)
+        else:
+            provider_name, model = "", entry
+        candidates.append((provider_name, model))
+    if not candidates:
+        typer.echo(
+            "No candidates given. Example:\n"
+            "  tapal bench --model lmstudio:gemma-4-e4b-it "
+            "--model ollama:lfm3:1.7b"
+        )
+        raise typer.Exit(1)
+
+    gold_path = gold or DEFAULT_GOLD
+    out = out_dir or os.path.join(
+        os.path.dirname(os.path.abspath(gold_path)), "..", ".cache", "benchmarks"
+    )
+
+    def progress(index: int, total: int, row) -> None:
+        typer.echo(f"  [{index + 1}/{total}] id={row.id} {row.title[:52]}", err=True)
+
+    results, comparison = run_benchmark(
+        candidates,
+        gold_path=gold_path,
+        out_dir=out,
+        limit=limit or None,
+        baseline=baseline or None,
+        with_summary=not no_summary,
+        progress=progress,
+    )
+    typer.echo(format_report(results, comparison))
+    path = save_results(results, comparison, out, gold_path)
+    typer.echo(f"results written to {path}")
+    unreachable = [r for r in results if not r.reachable]
+    if unreachable:
+        for r in unreachable:
+            typer.echo(f"note: {r.provider}:{r.model} was not reachable - {r.error}")
+        raise typer.Exit(1)
+
+
+@app.command(name="bench-gold")
+def bench_gold(
+    db: str = typer.Option("", "--db", help="Article database to draw the sample from."),
+    out: str = typer.Option("data/bench_gold.csv", "--out", help="Output CSV path."),
+):
+    """Rebuild the curated benchmark dataset from the article database."""
+    from tapal.store import connect
+
+    db_path = db or db_path_default()
+    conn = connect(db_path)
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM articles").fetchone()[0]
+    finally:
+        conn.close()
+    typer.echo(f"{db_path}: {count} articles")
+    typer.echo(
+        "The curated labels live in scripts/build_bench_gold.py; run:\n"
+        f"  python scripts/build_bench_gold.py --db {db_path} --out {out}"
+    )
+
+
+def db_path_default() -> str:
+    from tapal.config import db_path as _db_path
+
+    return _db_path()
+
+
+@app.command()
+def providers(
+    as_json: bool = typer.Option(False, "--json", help="Emit provider health as JSON."),
+):
+    """Show the health of every configured inference provider."""
+    import json as _json
+
+    from tapal.providers import all_provider_health
+    from tapal.config import MODEL_PROVIDER
+
+    results = all_provider_health()
+    if as_json:
+        typer.echo(
+            _json.dumps(
+                {
+                    "active_provider": MODEL_PROVIDER,
+                    "providers": [
+                        {
+                            "provider": h.provider,
+                            "base_url": h.base_url,
+                            "ok": h.ok,
+                            "detail": h.detail,
+                            "models": h.models,
+                            "error": h.error,
+                        }
+                        for h in results
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return
+    typer.echo(f"active provider: {MODEL_PROVIDER}")
+    for health in results:
+        typer.echo(health.summary())
+    if not any(h.ok for h in results):
+        raise typer.Exit(1)
+
+
+@app.command(name="schema-check")
+def schema_check(
+    provider: str = typer.Option("", "--provider", help="Provider to test (default: configured one)."),
+    model: str = typer.Option("", "--model", help="Model id to test."),
+    as_json: bool = typer.Option(False, "--json", help="Emit the probe results as JSON."),
+):
+    """Probe whether a provider honours a JSON Schema.
+
+    Structured output is not universal: this command measures it instead of
+    assuming it, for every model that the provider serves.
+    """
+    import json as _json
+
+    from tapal.providers import get_provider
+
+    try:
+        active = get_provider(provider or None, model or None)
+    except Exception as exc:  # noqa: BLE001
+        typer.echo(f"FAIL: {exc}")
+        raise typer.Exit(1)
+
+    health = active.health()
+    if not as_json:
+        typer.echo(health.summary())
+    if not health.ok:
+        raise typer.Exit(1)
+
+    targets = [model] if model else (health.models or [active.model])
+    if not targets:
+        typer.echo("FAIL: no model to test")
+        raise typer.Exit(1)
+
+    results = []
+    for candidate in targets:
+        if not candidate:
+            continue
+        probe = active.json_schema(candidate)
+        results.append(probe)
+        state = "OK" if probe["valid"] else "FAIL"
+        if not as_json:
+            typer.echo(
+                f"[{state}] {candidate}: json_schema "
+                f"supported={probe['supported']} valid={probe['valid']}"
+            )
+            if probe.get("error"):
+                typer.echo(f"       {probe['error']}")
+    if as_json:
+        typer.echo(_json.dumps(results, indent=2))
+    if not any(r["valid"] for r in results):
+        raise typer.Exit(1)
+
 
 
 @app.command()

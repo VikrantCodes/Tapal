@@ -47,6 +47,13 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR14 Widget-bound session state may only be mutated from a callback. A filter reset must never raise `StreamlitWidgetAlreadyInstantiatedError`.
 - NFR15 Scoring events must be idempotent. Streamlit re-renders every tab on each rerun, so "read the briefing" or "filter by category" may not award XP more than once.
 - NFR16 Every image referenced by the README must exist in the repository, and every image in the repository must be referenced. Screenshots are regenerated from the running app with `scripts/shoot_screenshots.py` so they cannot drift from the code.
+- NFR17 The active inference provider must be selectable by environment variables alone (`MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_BASE_URL`, `MODEL_API_KEY`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`), read at call time, with no business-logic change.
+- NFR18 Structured output must never be assumed. `tapal schema-check` probes the server per model and reports whether a JSON Schema is actually honoured; a server that rejects it must degrade to a clear failure, not a silent empty answer.
+- NFR19 Benchmark ground truth must not be model-generated and must not be derived from the rules under evaluation. The benchmark dataset is curated by reading the source text and is versioned in `data/bench_gold.csv`.
+- NFR20 A benchmark run must never change the configured model. It reports a recommendation; switching is a manual decision.
+- NFR21 Inside a container, `localhost` must never be used for an inference endpoint. Host-hosted servers are addressed as `host.docker.internal` (macOS and Linux via `extra_hosts`).
+- NFR22 Production must not depend on a local machine or a localhost inference endpoint. Model serving is separate from the application and configured through the environment.
+- NFR23 Production storage must survive a redeploy: SQLite, ChromaDB and the XP database live under one persistent volume, mounted at `/app/.cache`.
 
 ## Out of scope
 Google Maps or any map API, Google News, auth, full-article scraping, street-level geocoding, deployment, LoRA/Jupyter (optional Colab after the push).
@@ -67,3 +74,8 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - A fresh install from `requirements.txt` yields a working LiteLLM + ChromaDB + pydantic set.
 - The Docker image builds, starts, and contains no `.env`.
 - Resetting the filters does not raise, and XP does not grow when the page is merely re-rendered.
+- `tapal providers` reports the health of every provider and the models each serves.
+- `tapal schema-check` reports, per model, whether a JSON Schema is honoured.
+- `tapal bench` produces a JSON report with valid-JSON rate, accuracy, precision, recall, locality accuracy, summary consistency, latency, tokens per second and server memory, and leaves `MODEL_NAME` unchanged.
+- The dashboard renders with `MODEL_PROVIDER=lmstudio` and with `MODEL_PROVIDER=ollama`.
+- The Docker image builds, starts, and `docker compose exec tapal python -m tapal.cli providers` reports the host's model server as reachable.

@@ -82,3 +82,22 @@
 - [x] T57 Regression tests (`tests/test_regressions.py`) pinning each fixed defect
 - [x] T58 Replace the stale README screenshots with captures of the current UI (`scripts/shoot_screenshots.py` drives the real app with Playwright)
 - [x] T59 Fix broken image links: `docs/ui_taluka.png` and `docs/ui_village.png` were referenced but never committed; the orphan `docs/map_screenshot.png` was removed
+
+## LM Studio integration, provider abstraction and Docker review
+
+- [x] T60 Provider config: `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_BASE_URL`, `MODEL_API_KEY`, plus `OLLAMA_BASE_URL` / `OLLAMA_MODEL` aliases (read at call time)
+- [x] T61 `providers.py`: `Provider` interface with `OpenAICompatibleProvider` (OpenAI SDK), `OllamaProvider` (native `/api/chat`), `LiteLLMProvider`; health checks and actionable errors
+- [x] T62 Refactor `llm.py` onto the provider abstraction; the public API is unchanged so no business logic moved
+- [x] T63 Refactor `tagger.py` onto the provider abstraction so Gemma can tag; verified the Ollama path returns the same labels as before
+- [x] T64 Runtime JSON-Schema probe (`Provider.json_schema`) and the `tapal schema-check` command
+- [x] T65 `tapal providers` command: health of every provider with the models it serves
+- [x] T66 Curated ground truth: `data/bench_gold.csv` (49 articles) labelled by reading the text, with `scripts/build_bench_gold.py` as provenance
+- [x] T67 `benchmark.py`: valid-JSON rate, accuracy, per-class and macro P/R/F1, locality accuracy, no-locality accuracy, summary factual consistency, median/p95 latency, tokens per second, server memory; results as JSON
+- [x] T68 `tapal bench` command; the benchmark reports a recommendation and never switches the model
+- [x] T69 Docker review: documented that nothing requires containerisation; the image holds one service, storage is a volume, the model server stays on the host
+- [x] T70 `docker-compose.yml`: provider configuration via environment, `host.docker.internal` defaults, `extra_hosts`, named volume
+- [x] T71 `Dockerfile`: non-root user, health check, data paths inside the volume
+- [x] T72 `render.yaml`: persistent disk at `/app/.cache`, inference endpoint supplied through the environment, never localhost
+- [x] T73 `docs/deployment.md`: Docker rationale, native macOS walkthrough, optional Docker mode, Render production setup
+- [x] T74 `scripts/mock_openai_server.py`: an OpenAI-compatible mock used to test the LM Studio path without a server
+- [x] T75 Regression tests (`tests/test_providers.py`) covering the provider layer, the gold set, the scoring and the deployment files

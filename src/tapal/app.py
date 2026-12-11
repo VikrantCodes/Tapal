@@ -25,12 +25,12 @@ from tapal.config import (
     CATEGORIES,
     CATEGORY_COLOURS,
     DEMO_MODE,
-    OLLAMA_API_BASE,
+    MODEL_PROVIDER,
     SENTIMENTS,
 )
 from tapal.enrich import enrich
 from tapal.hooks import hook_line
-from tapal.llm import llm_available, ollama_reachable
+from tapal.llm import llm_available, ollama_reachable, provider_status
 from tapal.mapview import empty_figure, goa_map_figure
 from tapal.places import load_places, place_by_name
 from tapal.scrapers import run_all
@@ -948,11 +948,18 @@ def main() -> None:
                 "enrichment and SQL generation are disabled. The map, filters, "
                 "briefing and insights still work."
             )
-        elif not ollama_reachable():
-            st.warning(
-                "No LLM reachable (Ollama at " + OLLAMA_API_BASE + "). "
-                "Ask uses keyword routing only; SQL generation needs an LLM."
+        else:
+            active = next(
+                (h for h in provider_status()["health"] if h.provider == MODEL_PROVIDER),
+                None,
             )
+            if active is not None and not active.ok:
+                st.warning(
+                    f"Inference provider '{active.provider}' is not ready "
+                    f"({active.base_url}): {active.detail or active.error}. "
+                    "Ask uses keyword routing only; summaries and tagging fall "
+                    "back to rules."
+                )
         question = st.text_input(
             "Ask a question about Goa news", key="ask_q",
             placeholder="Which taluka had the most crime news this week?",

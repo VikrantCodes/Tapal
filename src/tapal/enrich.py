@@ -1,5 +1,6 @@
 """Enrichment: per-article single-label classification via the native Ollama
-tagger (ENRICH_MODEL only), rule-based locality/sentiment, LLM summaries only
+the configured provider (ENRICH_MODEL override), rule-based locality/sentiment,
+LLM summaries only
 for govt_scheme articles via LiteLLM.
 
 Every article keeps a provenance: tag_source ('llm'|'rules') and
@@ -14,10 +15,11 @@ import re
 from typing import Any
 
 from tapal.classify_rules import classify, sentiment
-from tapal.config import CATEGORIES, ENRICH_MODEL, LLM_TIMEOUT, OLLAMA_API_BASE, OLLAMA_TAG
+from tapal.config import CATEGORIES, ENRICH_MODEL, LLM_TIMEOUT
 from tapal.index import add_articles as index_add
 from tapal import tagger
 from tapal.llm import _is_reasoning_leak, is_safe_summary, chat_completion
+from tapal.providers import get_provider, resolve_model
 from tapal.store import connect, get_articles
 
 logger = logging.getLogger("tapal.enrich")
@@ -144,7 +146,7 @@ def enrich_rows(articles: list[dict]) -> list[dict[str, Any]]:
 
 
 def enrich(db_path: str | None = None, retry_rules: bool = False, force: bool = False) -> int:
-    """Enrich articles via single-label native Ollama classification (ENRICH_MODEL only).
+    """Enrich articles via single-label LLM classification (ENRICH_MODEL override).
 
     Default: rows with tag_source IS NULL OR tag_source='rules'.
     --retry-rules: rows with tag_source='rules'.
@@ -378,7 +380,8 @@ def debug_tag(db_path: str | None = None, n: int = 10) -> str:
     if not rows:
         return "debug-tag: no articles to debug."
 
-    lines = [f"debug-tag: first {len(rows)} articles with model {OLLAMA_TAG}"]
+    active_model = ENRICH_MODEL or resolve_model(get_provider())
+    lines = [f"debug-tag: first {len(rows)} articles with model {active_model}"]
     valid = 0
     total = len(rows)
     for rid, title, snippet in rows:
@@ -406,11 +409,11 @@ def debug_tag(db_path: str | None = None, n: int = 10) -> str:
     lines.append(f"valid-label rate: {valid}/{total} ({rate:.1f}%)")
     if rate < 80:
         lines.append(
-            f"MODEL UNSUITABLE FOR TAGGING: {OLLAMA_TAG} valid rate {rate:.1f}% < 80%; "
+            f"MODEL UNSUITABLE FOR TAGGING: {active_model} valid rate {rate:.1f}% < 80%; "
             f"tagging stays rules-only."
         )
         logger.warning(
             "ENRICH_MODEL %s valid rate %.1f%% < 80%%; rules-only tagging",
-            OLLAMA_TAG, rate,
+            active_model, rate,
         )
     return "\n".join(lines)

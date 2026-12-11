@@ -119,6 +119,54 @@ tapal index               # rebuild the vector index
 tapal demo                # synthetic data + dashboard in demo mode
 tapal doctor              # environment check
 
+## Model provider abstraction
+`providers.py` defines one interface, `Provider`, with three implementations:
+
+| Provider | Transport | Chosen because |
+|---|---|---|
+| `lmstudio` | OpenAI Python SDK, `response_format={"type":"json_schema"}` | LM Studio is the primary local provider and speaks the OpenAI wire format |
+| `ollama` | native `POST /api/chat` with `think: false` and `format: <schema>` | Ollama's `/v1` endpoint cannot disable the Liquid LFM model's chain-of-thought: the reasoning lands in a `reasoning` field and `content` stays empty, so every structured call fails. The native endpoint accepts `think: false` and works |
+| `litellm` | LiteLLM `completion()` | Hosted providers such as NVIDIA NIM |
+
+Selection is by environment only: `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_BASE_URL`,
+`MODEL_API_KEY`, plus `OLLAMA_BASE_URL` / `OLLAMA_MODEL`. The values are read at call
+time, so a switch needs no restart. Per-role overrides (`ENRICH_MODEL`, `ROUTER_MODEL`,
+`ANSWER_MODEL`, `FALLBACK_MODEL`) are optional and empty means "use the provider
+default".
+
+`llm.py` is the facade every caller uses; `tagger.py` and `enrich.py` go through it, so
+no business logic knows which backend is configured. `Provider.json_schema()` probes
+structured output at runtime and reports `supported` / `valid` rather than assuming
+either.
+
+## Benchmark
+`benchmark.py` evaluates candidate models against `data/bench_gold.csv`: 49 articles
+whose labels were assigned by reading the title and snippet, never by a model and
+never by the keyword rules (which would make the comparison circular). The labels live
+in `scripts/build_bench_gold.py`, which regenerates the CSV from the article database.
+
+Metrics: valid-JSON rate, classification accuracy, per-class and macro
+precision/recall/F1, locality extraction accuracy (a locality in the same taluka counts
+as a hit), "no locality" accuracy, summary factual consistency (no invented numbers or
+entities), median/p95 latency, tokens per second and the serving process's resident
+memory.
+
+Results are written to `.cache/benchmarks/benchmark-<timestamp>.json`. The benchmark
+reports a recommendation and never changes `MODEL_NAME`.
+
+## Deployment
+Two supported modes, both documented in `docs/deployment.md`:
+native macOS (virtualenv, local Streamlit, local SQLite and ChromaDB, LM Studio on the
+host) and an optional Docker deployment (containerised app, named volume for SQLite and
+ChromaDB, model server still on the host reached through `host.docker.internal`).
+
+Nothing in the project requires containerisation: the app is pure Python, SQLite is a
+file, ChromaDB is a library, and neither LM Studio nor Ollama can run in a macOS
+container. Production (Render, `render.yaml`) separates model serving from the
+application: the inference endpoint comes from the environment and must be reachable
+from the internet, and a persistent disk mounted at `/app/.cache` keeps SQLite,
+ChromaDB and the XP database across redeploys.
+
 ## Flow
 scrapers -> pandas clean -> SQLite -> locate (keyword, then LLM) -> LLM enrich (JSON) -> Chroma index
 Filters -> parameterised SQL -> DataFrame -> group by locality -> Plotly pins on the drawn Goa map -> click -> side panel
@@ -128,6 +176,7 @@ Dashboard:
 Filters -> SQL -> DataFrame -> insights aggregates + localised pins -> immersive map + hook-line cards
 Pin click / card action -> session state -> progress event -> XP, badges, streak -> re-render
 Briefing -> briefing_payload() -> hook-line cards grouped by category
+Inference -> provider abstraction (lmstudio | ollama | litellm) -> model id per role
 
 ## Enrichment prompt
 System: "You label Goa news headlines. Return only a JSON list, one object per input id, with keys id, category, locality, sentiment, summary. Use only the allowed values."

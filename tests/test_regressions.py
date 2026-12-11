@@ -83,8 +83,12 @@ def test_llm_module_imports_without_litellm(monkeypatch):
     # A None entry in sys.modules makes `import litellm` raise ImportError.
     monkeypatch.setitem(sys.modules, "litellm", None)
     module = importlib.reload(llm)
-    assert module.llm_available() is False
     assert module.LLM_IMPORT_ERROR
+    # Only the litellm provider needs LiteLLM; LM Studio and Ollama do not.
+    monkeypatch.setattr("tapal.config.MODEL_PROVIDER", "ollama", raising=False)
+    assert module.llm_available() is True
+    monkeypatch.setattr("tapal.config.MODEL_PROVIDER", "litellm", raising=False)
+    assert module.llm_available() is False
     with pytest.raises(RuntimeError):
         module.chat_completion([{"role": "user", "content": "hi"}])
     monkeypatch.undo()

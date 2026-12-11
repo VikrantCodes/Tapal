@@ -1,0 +1,55 @@
+# Render blueprint for the Tapal dashboard.
+#
+# Production rules that this file encodes:
+#   * model serving is SEPARATE from the application.  The web service never
+#     points at localhost for inference - LM Studio and Ollama are desktop
+#     applications and do not exist on a Render host.
+#   * the inference endpoint is supplied through MODEL_BASE_URL /
+#     MODEL_PROVIDER / MODEL_NAME and must be reachable from the internet.
+#   * SQLite and ChromaDB live on a persistent disk, so they survive a
+#     redeploy.  Without a disk, every deploy would lose the article store
+#     and the vector index.
+#
+# Deploy with:  cp render.yaml <repo> and connect the repo in Render, or
+# use "New > Blueprint" in the Render dashboard.
+
+services:
+  - type: web
+    name: tapal
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /_stcore/health
+    # Persistent storage for SQLite, ChromaDB and the XP database.
+    disk:
+      name: tapal-data
+      mountPath: /app/.cache
+      sizeGB: 1
+    envVars:
+      # --- inference: point this at a hosted endpoint --------------------
+      # Never http://localhost - inside the container that is the container.
+      # For a local LM Studio use the native macOS setup instead.
+      - key: MODEL_PROVIDER
+        value: lmstudio
+      - key: MODEL_NAME
+        sync: false
+      - key: MODEL_BASE_URL
+        sync: false
+      - key: MODEL_API_KEY
+        sync: false
+      # --- storage ---------------------------------------------------------
+      - key: DB_PATH
+        value: /app/.cache/tapal.db
+      - key: CHROMA_DIR
+        value: /app/.cache/chroma
+      - key: TAPAL_PROGRESS_DB
+        value: /app/.cache/progress.db
+      # --- application -----------------------------------------------------
+      - key: BATCH_SIZE
+        value: "5"
+      - key: LLM_TIMEOUT
+        value: "120"
+      - key: EMBED_PROVIDER
+        value: default
+      - key: TOP_K
+        value: "5"

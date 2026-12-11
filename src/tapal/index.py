@@ -11,7 +11,7 @@ import os
 import re
 from typing import Any
 
-from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE, RAG_LOOSE, RAG_STRICT
+from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_BASE_URL, RAG_LOOSE, RAG_STRICT
 
 logger = logging.getLogger("tapal.index")
 
@@ -171,7 +171,7 @@ def _embed(texts: list[str]) -> list[list[float]] | None:
         resp = litellm.embedding(
             model="ollama/nomic-embed-text",
             input=texts,
-            api_base=OLLAMA_API_BASE,
+            api_base=OLLAMA_BASE_URL,
             timeout=LLM_TIMEOUT,
         )
         return [d["embedding"] for d in resp.data]
