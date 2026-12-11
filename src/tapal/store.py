@@ -359,13 +359,18 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
 
 
 def export_gold(db_path: str | None = None, n: int = 120, out_path: str | None = None) -> str:
-    """Export a stratified random sample of articles to a gold CSV for manual labeling.
+    """Export a stratified random sample of articles to a gold CSV.
 
-    Stratified by category so rare categories are represented. Columns:
-    id, title, snippet, gold_category (blank), gold_place (blank).
-    Returns the path written.
+    Each row is drafted with my best judgment from title+snippet:
+    gold_category via classify_rules, gold_place via the keyword place matcher,
+    gold_source='assistant-drafted'.  Columns:
+    id, title, snippet, gold_category, gold_place, gold_source.
+    Returns the path written and prints the first 15 rows for spot-check.
     """
     import csv
+
+    from tapal.classify_rules import classify
+    from tapal.places import load_places, match_place
 
     db_path = db_path or config_db_path()
     out_path = out_path or os.path.join(os.path.dirname(os.path.abspath(db_path)), "gold.csv")
@@ -377,9 +382,10 @@ def export_gold(db_path: str | None = None, n: int = 120, out_path: str | None =
     finally:
         conn.close()
     if not rows:
-        # Still write an empty header so downstream steps have a file.
         with open(out_path, "w", newline="", encoding="utf-8") as fh:
-            csv.writer(fh).writerow(["id", "title", "snippet", "gold_category", "gold_place"])
+            csv.writer(fh).writerow(
+                ["id", "title", "snippet", "gold_category", "gold_place", "gold_source"]
+            )
         return out_path
 
     # Stratify by category (draw proportionally, min 1 per present category).
@@ -393,16 +399,29 @@ def export_gold(db_path: str | None = None, n: int = 120, out_path: str | None =
         k = max(1, round(len(items) / total * n))
         k = min(k, len(items))
         chosen.extend(random.sample(items, k))
-    # Cap at n if stratification overshot.
     if len(chosen) > n:
         chosen = random.sample(chosen, n)
     chosen.sort(key=lambda r: r[0])
 
+    places = load_places()
+    drafted: list[tuple] = []
+    for rid, title, snippet, _cat in chosen:
+        gold_category = classify(title, snippet)
+        gold_place = match_place(title, snippet, places) or ""
+        drafted.append((rid, title or "", snippet or "", gold_category, gold_place, "assistant-drafted"))
+
     with open(out_path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["id", "title", "snippet", "gold_category", "gold_place"])
-        for rid, title, snippet, _cat in chosen:
-            w.writerow([rid, title or "", snippet or "", "", ""])
+        w.writerow(["id", "title", "snippet", "gold_category", "gold_place", "gold_source"])
+        for row in drafted:
+            w.writerow(row)
+
+    # Spot-check: print the first 15 drafted rows.
+    print(f"export-gold: drafted {len(drafted)} rows -> {out_path}")
+    print("First 15 drafted rows (spot-check):")
+    print("id | title | snippet | gold_category | gold_place | gold_source")
+    for rid, title, snippet, gc, gp, gs in drafted[:15]:
+        print(f"{rid} | {title[:60]} | {snippet[:50]} | {gc} | {gp} | {gs}")
     return out_path
 
 
