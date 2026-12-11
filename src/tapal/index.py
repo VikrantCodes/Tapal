@@ -27,7 +27,8 @@ _STOPWORDS = {
     "what", "which", "who", "whom", "this", "that", "these", "those",
     "i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us",
     "them", "my", "your", "his", "her", "its", "our", "their",
-    "news", "goa", "about", "tell", "me", "show", "list",
+    "latest", "news", "articles", "happening", "about", "what", "is",
+    "with", "in", "the", "for", "goa",
 }
 
 
@@ -108,47 +109,65 @@ def add_articles(rows: list[dict]) -> None:
         logger.warning("Chroma add_articles failed: %s", exc)
 
 
+def _whole_word_count(text: str, words: list[str]) -> int:
+    """Count how many content words appear as whole words in text."""
+    padded = " " + (text or "").lower() + " "
+    return sum(1 for w in words if f" {w} " in padded)
+
+
 def _keyword_fallback(query: str, top_k: int) -> list[dict]:
-    """SQLite LIKE search over title+snippet when Chroma is empty/failed."""
+    """SQLite whole-word search over title+snippet when Chroma is empty/failed.
+
+    Drops generic words, requires at least one content-word match, ranks by
+    number of matches. Never raises.
+    """
     from tapal.sqlqa import run_sql
 
     words = [w for w in re.findall(r"[a-zA-Z0-9]+", query.lower()) if w not in _STOPWORDS]
     if not words:
         return []
-    clauses = []
-    params: list[Any] = []
-    for w in words:
-        clauses.append("(title LIKE ? OR snippet LIKE ?)")
-        params.extend([f"%{w}%", f"%{w}%"])
-    sql = ("SELECT id, title, snippet, source, link, locality, published FROM articles WHERE "
-           + " OR ".join(clauses) + " ORDER BY published DESC LIMIT ?")
-    params.append(top_k)
     try:
-        from tapal.sqlqa import run_sql
-        columns, rows = run_sql(sql, tuple(params))
+        columns, rows = run_sql(
+            "SELECT id, title, snippet, source, link, locality, published FROM articles"
+        )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Keyword fallback failed: %s", exc)
         return []
-    out: list[dict] = []
+    scored: list[tuple[int, str, dict]] = []
     for row in rows:
-        out.append({
-            "id": str(row[0]),
-            "document": (row[1] or "") + " " + (row[2] or ""),
-            "metadata": {
-                "source": row[3] or "",
-                "link": row[4] or "",
-                "locality": row[5] or "",
-                "title": row[1] or "",
-                "published": row[6] or "",
-            },
-            "distance": None,
-            "_fallback": True,
-        })
-    return out
+        text = f"{row[1] or ''} {row[2] or ''}"
+        count = _whole_word_count(text, words)
+        if count >= 1:
+            scored.append(
+                (
+                    count,
+                    str(row[0]),
+                    {
+                        "id": str(row[0]),
+                        "document": (row[1] or "") + " " + (row[2] or ""),
+                        "metadata": {
+                            "source": row[3] or "",
+                            "link": row[4] or "",
+                            "locality": row[5] or "",
+                            "title": row[1] or "",
+                            "published": row[6] or "",
+                        },
+                        "distance": None,
+                        "_fallback": True,
+                    },
+                )
+            )
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    return [item for _count, _id, item in scored[:top_k]]
 
 
 def search(query: str, top_k: int = 5) -> list[dict]:
-    """Semantic search with distance threshold, keyword fallback if needed."""
+    """Semantic search with distance threshold.
+
+    Keyword fallback is used ONLY on a Chroma exception or count == 0. If the
+    distance filter removes everything, returns an empty list (caller reports
+    "no relevant articles", not a fallback).
+    """
     top_k = max(1, min(top_k, 20))
     try:
         col = get_collection()
@@ -185,10 +204,7 @@ def search(query: str, top_k: int = 5) -> list[dict]:
             "metadata": metas[i],
             "distance": dist,
         })
-    if out:
-        return out
-    # everything above threshold -> fallback
-    return _keyword_fallback(query, top_k)
+    return out
 
 
 def rebuild(db_path: str | None = None) -> int:
