@@ -1,0 +1,2900 @@
+{
+  "places": [
+    {
+      "name": "Adcolna",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.48838,
+      "lon": 73.967437,
+      "source": "villages"
+    },
+    {
+      "name": "Adnem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.151105,
+      "lon": 74.059636,
+      "source": "villages"
+    },
+    {
+      "name": "Adsulim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.264535,
+      "lon": 73.931436,
+      "source": "villages"
+    },
+    {
+      "name": "Advoi",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.501488,
+      "lon": 74.108697,
+      "source": "villages"
+    },
+    {
+      "name": "Adwalpale",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.644334,
+      "lon": 73.896174,
+      "source": "villages"
+    },
+    {
+      "name": "Agarvado",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.644783,
+      "lon": 73.764619,
+      "source": "villages"
+    },
+    {
+      "name": "Aglote",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.424635,
+      "lon": 74.171998,
+      "source": "villages"
+    },
+    {
+      "name": "Agonda",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 15.041524,
+      "lon": 73.999571,
+      "source": "villages"
+    },
+    {
+      "name": "Aldona (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.591425,
+      "lon": 73.872801,
+      "source": "villages"
+    },
+    {
+      "name": "Alorna",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.720812,
+      "lon": 73.914415,
+      "source": "villages"
+    },
+    {
+      "name": "Ambaulim",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.19653,
+      "lon": 74.047986,
+      "source": "villages"
+    },
+    {
+      "name": "Ambedem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.558055,
+      "lon": 74.160354,
+      "source": "villages"
+    },
+    {
+      "name": "Ambeli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.463945,
+      "lon": 74.164936,
+      "source": "villages"
+    },
+    {
+      "name": "Amone",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.538902,
+      "lon": 73.98025,
+      "source": "villages"
+    },
+    {
+      "name": "Anjuna (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.588172,
+      "lon": 73.743717,
+      "source": "villages"
+    },
+    {
+      "name": "Anjunem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.627446,
+      "lon": 74.08862,
+      "source": "villages"
+    },
+    {
+      "name": "Antoriem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.27648,
+      "lon": 74.135047,
+      "source": "villages"
+    },
+    {
+      "name": "Aquem (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.257847,
+      "lon": 73.982782,
+      "source": "villages"
+    },
+    {
+      "name": "Arambol (CT)",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.689599,
+      "lon": 73.714587,
+      "source": "villages"
+    },
+    {
+      "name": "Arossim",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.338985,
+      "lon": 73.90601,
+      "source": "villages"
+    },
+    {
+      "name": "Arpora",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.568069,
+      "lon": 73.766403,
+      "source": "villages"
+    },
+    {
+      "name": "Assagao",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.604223,
+      "lon": 73.774797,
+      "source": "villages"
+    },
+    {
+      "name": "Assodem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.476351,
+      "lon": 74.192064,
+      "source": "villages"
+    },
+    {
+      "name": "Assolda",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.261461,
+      "lon": 74.065409,
+      "source": "villages"
+    },
+    {
+      "name": "Assolna",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.173761,
+      "lon": 73.983233,
+      "source": "villages"
+    },
+    {
+      "name": "Assonora",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.624726,
+      "lon": 73.900739,
+      "source": "villages"
+    },
+    {
+      "name": "Aturli",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.560269,
+      "lon": 73.920842,
+      "source": "villages"
+    },
+    {
+      "name": "Avedem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.234676,
+      "lon": 74.05413,
+      "source": "villages"
+    },
+    {
+      "name": "Azossim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.461437,
+      "lon": 73.927393,
+      "source": "villages"
+    },
+    {
+      "name": "Bainguinim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.490507,
+      "lon": 73.904108,
+      "source": "villages"
+    },
+    {
+      "name": "Bali",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.135204,
+      "lon": 74.028773,
+      "source": "villages"
+    },
+    {
+      "name": "Bambolim (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.45587,
+      "lon": 73.852252,
+      "source": "villages"
+    },
+    {
+      "name": "Bandoli",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.30262,
+      "lon": 74.125758,
+      "source": "villages"
+    },
+    {
+      "name": "Bandora (CT)",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.411625,
+      "lon": 73.990806,
+      "source": "villages"
+    },
+    {
+      "name": "Barcem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.06809,
+      "lon": 74.039925,
+      "source": "villages"
+    },
+    {
+      "name": "Bati",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.195019,
+      "lon": 74.245401,
+      "source": "villages"
+    },
+    {
+      "name": "Benaulim (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.262805,
+      "lon": 73.941319,
+      "source": "villages"
+    },
+    {
+      "name": "Bendordem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.133578,
+      "lon": 74.038473,
+      "source": "villages"
+    },
+    {
+      "name": "Betalbatim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.299884,
+      "lon": 73.919885,
+      "source": "villages"
+    },
+    {
+      "name": "Betora",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.384501,
+      "lon": 74.034469,
+      "source": "villages"
+    },
+    {
+      "name": "Betqui",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.500211,
+      "lon": 73.987523,
+      "source": "villages"
+    },
+    {
+      "name": "Bicholim (M Cl)",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.59165,
+      "lon": 73.953346,
+      "source": "villages"
+    },
+    {
+      "name": "Birondem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.489845,
+      "lon": 74.126309,
+      "source": "villages"
+    },
+    {
+      "name": "Bombedem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.538051,
+      "lon": 74.161264,
+      "source": "villages"
+    },
+    {
+      "name": "Borim (CT)",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.355155,
+      "lon": 74.016431,
+      "source": "villages"
+    },
+    {
+      "name": "Buimpal",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.544986,
+      "lon": 74.08291,
+      "source": "villages"
+    },
+    {
+      "name": "Calangute (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.54289,
+      "lon": 73.771327,
+      "source": "villages"
+    },
+    {
+      "name": "Calapor (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.469197,
+      "lon": 73.839863,
+      "source": "villages"
+    },
+    {
+      "name": "Calata",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.309628,
+      "lon": 73.924666,
+      "source": "villages"
+    },
+    {
+      "name": "Calem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.301645,
+      "lon": 74.20253,
+      "source": "villages"
+    },
+    {
+      "name": "Calvim",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.567438,
+      "lon": 73.895516,
+      "source": "villages"
+    },
+    {
+      "name": "Camarconda",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.324131,
+      "lon": 74.091027,
+      "source": "villages"
+    },
+    {
+      "name": "Camarconda",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.298781,
+      "lon": 74.100116,
+      "source": "villages"
+    },
+    {
+      "name": "Camurlim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.32751,
+      "lon": 73.9882,
+      "source": "villages"
+    },
+    {
+      "name": "Cana",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.269915,
+      "lon": 73.93465,
+      "source": "villages"
+    },
+    {
+      "name": "Canacona",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 15.024241,
+      "lon": 74.059694,
+      "source": "villages"
+    },
+    {
+      "name": "Candepar",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.427081,
+      "lon": 74.040655,
+      "source": "villages"
+    },
+    {
+      "name": "Candola (CT)",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.521877,
+      "lon": 73.967984,
+      "source": "villages"
+    },
+    {
+      "name": "Candolim (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.51223,
+      "lon": 73.770717,
+      "source": "villages"
+    },
+    {
+      "name": "Cansarvornem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.715943,
+      "lon": 73.874159,
+      "source": "villages"
+    },
+    {
+      "name": "Cansaulim",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.345706,
+      "lon": 73.901295,
+      "source": "villages"
+    },
+    {
+      "name": "Capao",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.54302,
+      "lon": 73.905419,
+      "source": "villages"
+    },
+    {
+      "name": "Caraim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.543032,
+      "lon": 73.883342,
+      "source": "villages"
+    },
+    {
+      "name": "Carambolim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.46754,
+      "lon": 73.933049,
+      "source": "villages"
+    },
+    {
+      "name": "Carambolim- Brama",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.573917,
+      "lon": 74.164234,
+      "source": "villages"
+    },
+    {
+      "name": "Carambolim-Bozruco",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.506977,
+      "lon": 74.180768,
+      "source": "villages"
+    },
+    {
+      "name": "Caranzol",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.352021,
+      "lon": 74.283037,
+      "source": "villages"
+    },
+    {
+      "name": "Caranzol",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.512158,
+      "lon": 74.215489,
+      "source": "villages"
+    },
+    {
+      "name": "Carapur (CT)",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.56381,
+      "lon": 73.98656,
+      "source": "villages"
+    },
+    {
+      "name": "Carmona",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.199489,
+      "lon": 73.954335,
+      "source": "villages"
+    },
+    {
+      "name": "Cavelossim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.167418,
+      "lon": 73.950506,
+      "source": "villages"
+    },
+    {
+      "name": "Cavorim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.248962,
+      "lon": 74.038077,
+      "source": "villages"
+    },
+    {
+      "name": "Cazur",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.081622,
+      "lon": 74.159733,
+      "source": "villages"
+    },
+    {
+      "name": "Chaifi",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.234339,
+      "lon": 74.063115,
+      "source": "villages"
+    },
+    {
+      "name": "Chandel",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.738628,
+      "lon": 73.888215,
+      "source": "villages"
+    },
+    {
+      "name": "Chicalim (CT)",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.389074,
+      "lon": 73.836829,
+      "source": "villages"
+    },
+    {
+      "name": "Chicolna",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.368776,
+      "lon": 73.845817,
+      "source": "villages"
+    },
+    {
+      "name": "Chimbel (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.493185,
+      "lon": 73.87158,
+      "source": "villages"
+    },
+    {
+      "name": "Chinchinim (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.202224,
+      "lon": 73.977912,
+      "source": "villages"
+    },
+    {
+      "name": "Choraundem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.630709,
+      "lon": 74.120717,
+      "source": "villages"
+    },
+    {
+      "name": "Codal",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.60492,
+      "lon": 74.198511,
+      "source": "villages"
+    },
+    {
+      "name": "Codar",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.396351,
+      "lon": 74.071219,
+      "source": "villages"
+    },
+    {
+      "name": "Codiem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.512398,
+      "lon": 74.106402,
+      "source": "villages"
+    },
+    {
+      "name": "Codli",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.34408,
+      "lon": 74.117605,
+      "source": "villages"
+    },
+    {
+      "name": "Codqui",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.503549,
+      "lon": 74.1429,
+      "source": "villages"
+    },
+    {
+      "name": "Codvol",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.546421,
+      "lon": 74.262703,
+      "source": "villages"
+    },
+    {
+      "name": "Cola",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 15.070999,
+      "lon": 73.987824,
+      "source": "villages"
+    },
+    {
+      "name": "Colem",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.337849,
+      "lon": 74.242612,
+      "source": "villages"
+    },
+    {
+      "name": "Colomba",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.141979,
+      "lon": 74.13648,
+      "source": "villages"
+    },
+    {
+      "name": "Colva",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.282594,
+      "lon": 73.921076,
+      "source": "villages"
+    },
+    {
+      "name": "Colvale (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.642432,
+      "lon": 73.837155,
+      "source": "villages"
+    },
+    {
+      "name": "Comproi",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.256659,
+      "lon": 74.126948,
+      "source": "villages"
+    },
+    {
+      "name": "Conxem",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.3473,
+      "lon": 74.071496,
+      "source": "villages"
+    },
+    {
+      "name": "Coranginim",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.266875,
+      "lon": 74.142371,
+      "source": "villages"
+    },
+    {
+      "name": "Corgao",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.705072,
+      "lon": 73.757031,
+      "source": "villages"
+    },
+    {
+      "name": "Corjuem",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.595126,
+      "lon": 73.884685,
+      "source": "villages"
+    },
+    {
+      "name": "Corla",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.07738,
+      "lon": 74.127532,
+      "source": "villages"
+    },
+    {
+      "name": "Corlim (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.491448,
+      "lon": 73.942834,
+      "source": "villages"
+    },
+    {
+      "name": "Cormonam",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.326483,
+      "lon": 74.155685,
+      "source": "villages"
+    },
+    {
+      "name": "Cortalim (CT)",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.3833,
+      "lon": 73.914848,
+      "source": "villages"
+    },
+    {
+      "name": "Costi",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.255613,
+      "lon": 74.170717,
+      "source": "villages"
+    },
+    {
+      "name": "Cotarli",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.214782,
+      "lon": 74.149287,
+      "source": "villages"
+    },
+    {
+      "name": "Cotarli",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.227377,
+      "lon": 74.15051,
+      "source": "villages"
+    },
+    {
+      "name": "Cotigao",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 14.983019,
+      "lon": 74.175979,
+      "source": "villages"
+    },
+    {
+      "name": "Cotombi",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.245851,
+      "lon": 74.058778,
+      "source": "villages"
+    },
+    {
+      "name": "Cotombi",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.478737,
+      "lon": 74.029617,
+      "source": "villages"
+    },
+    {
+      "name": "Cotorem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.485996,
+      "lon": 74.147381,
+      "source": "villages"
+    },
+    {
+      "name": "Cudnem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.539991,
+      "lon": 74.017079,
+      "source": "villages"
+    },
+    {
+      "name": "Cumarconda",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.528289,
+      "lon": 74.094084,
+      "source": "villages"
+    },
+    {
+      "name": "Cumbari",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.166601,
+      "lon": 74.278018,
+      "source": "villages"
+    },
+    {
+      "name": "Cumbarjua (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.509601,
+      "lon": 73.949364,
+      "source": "villages"
+    },
+    {
+      "name": "Cuncoliem",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.462185,
+      "lon": 73.979778,
+      "source": "villages"
+    },
+    {
+      "name": "Cuncolim (M Cl)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.187042,
+      "lon": 74.014624,
+      "source": "villages"
+    },
+    {
+      "name": "Cundaim",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.458899,
+      "lon": 73.960272,
+      "source": "villages"
+    },
+    {
+      "name": "Curca",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.456833,
+      "lon": 73.871621,
+      "source": "villages"
+    },
+    {
+      "name": "Curchirem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.598977,
+      "lon": 74.000386,
+      "source": "villages"
+    },
+    {
+      "name": "Curchorem-Cacora (M Cl)",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.238717,
+      "lon": 74.120958,
+      "source": "villages"
+    },
+    {
+      "name": "Curdi",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.166021,
+      "lon": 74.190571,
+      "source": "villages"
+    },
+    {
+      "name": "Curpem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.130893,
+      "lon": 74.17573,
+      "source": "villages"
+    },
+    {
+      "name": "Curtorim (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.301076,
+      "lon": 74.017172,
+      "source": "villages"
+    },
+    {
+      "name": "Dabolim",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.38998,
+      "lon": 73.851059,
+      "source": "villages"
+    },
+    {
+      "name": "Damocem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.476864,
+      "lon": 74.126528,
+      "source": "villages"
+    },
+    {
+      "name": "Darbandora",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.382947,
+      "lon": 74.124433,
+      "source": "villages"
+    },
+    {
+      "name": "Dargalim",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.677843,
+      "lon": 73.835636,
+      "source": "villages"
+    },
+    {
+      "name": "Davem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.549154,
+      "lon": 74.177529,
+      "source": "villages"
+    },
+    {
+      "name": "Davorlim (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.268149,
+      "lon": 73.989858,
+      "source": "villages"
+    },
+    {
+      "name": "Derodem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.603883,
+      "lon": 74.240707,
+      "source": "villages"
+    },
+    {
+      "name": "Deussua",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.218605,
+      "lon": 73.968533,
+      "source": "villages"
+    },
+    {
+      "name": "Dicarpale",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.258379,
+      "lon": 73.992543,
+      "source": "villages"
+    },
+    {
+      "name": "Dongor",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.147935,
+      "lon": 74.245994,
+      "source": "villages"
+    },
+    {
+      "name": "Dongurli",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.279684,
+      "lon": 74.220589,
+      "source": "villages"
+    },
+    {
+      "name": "Dongurli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.60772,
+      "lon": 74.140138,
+      "source": "villages"
+    },
+    {
+      "name": "Dramapur",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.239108,
+      "lon": 73.981581,
+      "source": "villages"
+    },
+    {
+      "name": "Dudal",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.28012,
+      "lon": 74.182398,
+      "source": "villages"
+    },
+    {
+      "name": "Dumacem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.681231,
+      "lon": 73.904058,
+      "source": "villages"
+    },
+    {
+      "name": "Duncolim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.296394,
+      "lon": 73.938561,
+      "source": "villages"
+    },
+    {
+      "name": "Durbhat",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.381318,
+      "lon": 73.979747,
+      "source": "villages"
+    },
+    {
+      "name": "Durbhat",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.38516,
+      "lon": 73.970016,
+      "source": "villages"
+    },
+    {
+      "name": "Edorem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.564444,
+      "lon": 74.127376,
+      "source": "villages"
+    },
+    {
+      "name": "Ella",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.500348,
+      "lon": 73.921114,
+      "source": "villages"
+    },
+    {
+      "name": "Fatorpa",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.14095,
+      "lon": 73.992865,
+      "source": "villages"
+    },
+    {
+      "name": "Gancim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.457657,
+      "lon": 73.901618,
+      "source": "villages"
+    },
+    {
+      "name": "Gandaulim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.289121,
+      "lon": 73.919015,
+      "source": "villages"
+    },
+    {
+      "name": "Gangem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.452666,
+      "lon": 74.102575,
+      "source": "villages"
+    },
+    {
+      "name": "Gaodongrem",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 15.016211,
+      "lon": 74.151381,
+      "source": "villages"
+    },
+    {
+      "name": "Goa Velha (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.438807,
+      "lon": 73.882356,
+      "source": "villages"
+    },
+    {
+      "name": "Goalim Moula",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.469019,
+      "lon": 73.897759,
+      "source": "villages"
+    },
+    {
+      "name": "Gocoldem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.074251,
+      "lon": 74.073856,
+      "source": "villages"
+    },
+    {
+      "name": "Golauli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.640216,
+      "lon": 74.1679,
+      "source": "villages"
+    },
+    {
+      "name": "Goltim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.519469,
+      "lon": 73.905939,
+      "source": "villages"
+    },
+    {
+      "name": "Gonsua",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.307704,
+      "lon": 73.908513,
+      "source": "villages"
+    },
+    {
+      "name": "Gonteli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.609543,
+      "lon": 74.055306,
+      "source": "villages"
+    },
+    {
+      "name": "Govanem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.46515,
+      "lon": 74.18381,
+      "source": "villages"
+    },
+    {
+      "name": "Guirdolim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.266584,
+      "lon": 74.058725,
+      "source": "villages"
+    },
+    {
+      "name": "Guirim (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.57785,
+      "lon": 73.811507,
+      "source": "villages"
+    },
+    {
+      "name": "Guleli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.472404,
+      "lon": 74.113973,
+      "source": "villages"
+    },
+    {
+      "name": "Gululem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.610416,
+      "lon": 74.102962,
+      "source": "villages"
+    },
+    {
+      "name": "Ibrampur",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.710515,
+      "lon": 73.941986,
+      "source": "villages"
+    },
+    {
+      "name": "Issorcim",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.372827,
+      "lon": 73.855938,
+      "source": "villages"
+    },
+    {
+      "name": "Ivrem-Buzruco",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.636233,
+      "lon": 74.141326,
+      "source": "villages"
+    },
+    {
+      "name": "Ivrem-Curdo",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.637617,
+      "lon": 74.152711,
+      "source": "villages"
+    },
+    {
+      "name": "Jua (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.528878,
+      "lon": 73.942328,
+      "source": "villages"
+    },
+    {
+      "name": "Latambarcem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.647002,
+      "lon": 73.931146,
+      "source": "villages"
+    },
+    {
+      "name": "Loliem",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 14.940892,
+      "lon": 74.077537,
+      "source": "villages"
+    },
+    {
+      "name": "Loutulim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.341195,
+      "lon": 73.93194,
+      "source": "villages"
+    },
+    {
+      "name": "Loutulim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.345278,
+      "lon": 73.98418,
+      "source": "villages"
+    },
+    {
+      "name": "Macasana",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.291068,
+      "lon": 74.060693,
+      "source": "villages"
+    },
+    {
+      "name": "Maem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.579049,
+      "lon": 73.914434,
+      "source": "villages"
+    },
+    {
+      "name": "Maina",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.120122,
+      "lon": 74.086923,
+      "source": "villages"
+    },
+    {
+      "name": "Majorda",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.31615,
+      "lon": 73.915443,
+      "source": "villages"
+    },
+    {
+      "name": "Malar",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.526861,
+      "lon": 73.915967,
+      "source": "villages"
+    },
+    {
+      "name": "Maloli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.577094,
+      "lon": 74.191333,
+      "source": "villages"
+    },
+    {
+      "name": "Malpona",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.447865,
+      "lon": 74.176517,
+      "source": "villages"
+    },
+    {
+      "name": "Mandrem (CT)",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.662454,
+      "lon": 73.732135,
+      "source": "villages"
+    },
+    {
+      "name": "Mandur",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.45083,
+      "lon": 73.921123,
+      "source": "villages"
+    },
+    {
+      "name": "Mangal",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.061747,
+      "lon": 74.18032,
+      "source": "villages"
+    },
+    {
+      "name": "Mapusa (M Cl)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.596799,
+      "lon": 73.813407,
+      "source": "villages"
+    },
+    {
+      "name": "Marcaim (CT)",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.421305,
+      "lon": 73.95203,
+      "source": "villages"
+    },
+    {
+      "name": "Margao (M Cl)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.279491,
+      "lon": 73.960589,
+      "source": "villages"
+    },
+    {
+      "name": "Marna",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.64164,
+      "lon": 73.798958,
+      "source": "villages"
+    },
+    {
+      "name": "Marra",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.522814,
+      "lon": 73.79757,
+      "source": "villages"
+    },
+    {
+      "name": "Maulinguem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.262501,
+      "lon": 74.205158,
+      "source": "villages"
+    },
+    {
+      "name": "Maulinguem North",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.608153,
+      "lon": 73.977324,
+      "source": "villages"
+    },
+    {
+      "name": "Mauzi",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.546435,
+      "lon": 74.116813,
+      "source": "villages"
+    },
+    {
+      "name": "Melauli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.454695,
+      "lon": 74.140665,
+      "source": "villages"
+    },
+    {
+      "name": "Mencurem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.689997,
+      "lon": 73.896418,
+      "source": "villages"
+    },
+    {
+      "name": "Mercurim (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.427883,
+      "lon": 73.902866,
+      "source": "villages"
+    },
+    {
+      "name": "Moira (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.596435,
+      "lon": 73.844474,
+      "source": "villages"
+    },
+    {
+      "name": "Moitem",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.665075,
+      "lon": 73.890321,
+      "source": "villages"
+    },
+    {
+      "name": "Molcarnem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.188157,
+      "lon": 74.128396,
+      "source": "villages"
+    },
+    {
+      "name": "Molcopona",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.177781,
+      "lon": 74.148282,
+      "source": "villages"
+    },
+    {
+      "name": "Molem",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.380407,
+      "lon": 74.235785,
+      "source": "villages"
+    },
+    {
+      "name": "Mopa",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.755796,
+      "lon": 73.865757,
+      "source": "villages"
+    },
+    {
+      "name": "Morjim (CT)",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.631319,
+      "lon": 73.737582,
+      "source": "villages"
+    },
+    {
+      "name": "Morlem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.58876,
+      "lon": 74.053039,
+      "source": "villages"
+    },
+    {
+      "name": "Mormugao (M Cl)",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.395786,
+      "lon": 73.810145,
+      "source": "villages"
+    },
+    {
+      "name": "Muguli",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.242439,
+      "lon": 74.157626,
+      "source": "villages"
+    },
+    {
+      "name": "Mulem",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.231335,
+      "lon": 74.026578,
+      "source": "villages"
+    },
+    {
+      "name": "Mulgao",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.611632,
+      "lon": 73.915311,
+      "source": "villages"
+    },
+    {
+      "name": "Murda (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.469712,
+      "lon": 73.857972,
+      "source": "villages"
+    },
+    {
+      "name": "Murda (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.482748,
+      "lon": 73.856009,
+      "source": "villages"
+    },
+    {
+      "name": "Murda (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.49265,
+      "lon": 73.851787,
+      "source": "villages"
+    },
+    {
+      "name": "Murda (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.494915,
+      "lon": 73.891097,
+      "source": "villages"
+    },
+    {
+      "name": "Murda (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.480924,
+      "lon": 73.819765,
+      "source": "villages"
+    },
+    {
+      "name": "Murda (CT)",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.48635,
+      "lon": 73.858767,
+      "source": "villages"
+    },
+    {
+      "name": "Nachinola",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.587194,
+      "lon": 73.854298,
+      "source": "villages"
+    },
+    {
+      "name": "Nadora",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.669984,
+      "lon": 73.864708,
+      "source": "villages"
+    },
+    {
+      "name": "Nagoa",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.357345,
+      "lon": 73.925264,
+      "source": "villages"
+    },
+    {
+      "name": "Nagoa",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.558225,
+      "lon": 73.777175,
+      "source": "villages"
+    },
+    {
+      "name": "Nagvem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.208592,
+      "lon": 74.122139,
+      "source": "villages"
+    },
+    {
+      "name": "Naiquinim",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.152644,
+      "lon": 74.220151,
+      "source": "villages"
+    },
+    {
+      "name": "Naneli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.580308,
+      "lon": 74.145226,
+      "source": "villages"
+    },
+    {
+      "name": "Nanorem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.580327,
+      "lon": 74.203597,
+      "source": "villages"
+    },
+    {
+      "name": "Naquerim",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.117668,
+      "lon": 73.95888,
+      "source": "villages"
+    },
+    {
+      "name": "Naquerim",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.13117,
+      "lon": 73.937378,
+      "source": "villages"
+    },
+    {
+      "name": "Naroa",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.555183,
+      "lon": 73.929217,
+      "source": "villages"
+    },
+    {
+      "name": "Navelim",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.522503,
+      "lon": 74.009876,
+      "source": "villages"
+    },
+    {
+      "name": "Navelim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.515384,
+      "lon": 73.889033,
+      "source": "villages"
+    },
+    {
+      "name": "Navelim (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.254816,
+      "lon": 73.958614,
+      "source": "villages"
+    },
+    {
+      "name": "Nerul (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.508762,
+      "lon": 73.802912,
+      "source": "villages"
+    },
+    {
+      "name": "Netorli",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.085233,
+      "lon": 74.233432,
+      "source": "villages"
+    },
+    {
+      "name": "Neura-O-Grande",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.4403,
+      "lon": 73.917894,
+      "source": "villages"
+    },
+    {
+      "name": "Neura-O-Pequeno",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.441354,
+      "lon": 73.903287,
+      "source": "villages"
+    },
+    {
+      "name": "Nirancal",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.355397,
+      "lon": 74.09332,
+      "source": "villages"
+    },
+    {
+      "name": "Nundem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.055791,
+      "lon": 74.193317,
+      "source": "villages"
+    },
+    {
+      "name": "Nuvem (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.308134,
+      "lon": 73.945037,
+      "source": "villages"
+    },
+    {
+      "name": "Odar",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.264361,
+      "lon": 74.109887,
+      "source": "villages"
+    },
+    {
+      "name": "Olaulim",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.571098,
+      "lon": 73.869683,
+      "source": "villages"
+    },
+    {
+      "name": "Onda (CT)",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.615833,
+      "lon": 73.953714,
+      "source": "villages"
+    },
+    {
+      "name": "Onda (CT)",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.548687,
+      "lon": 74.05485,
+      "source": "villages"
+    },
+    {
+      "name": "Orlim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.220494,
+      "lon": 73.952399,
+      "source": "villages"
+    },
+    {
+      "name": "Oxel",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.282421,
+      "lon": 74.252044,
+      "source": "villages"
+    },
+    {
+      "name": "Oxel",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.633809,
+      "lon": 73.777843,
+      "source": "villages"
+    },
+    {
+      "name": "Ozorim",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.696469,
+      "lon": 73.867787,
+      "source": "villages"
+    },
+    {
+      "name": "Padeli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.486342,
+      "lon": 74.115241,
+      "source": "villages"
+    },
+    {
+      "name": "Padi",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.095969,
+      "lon": 74.044318,
+      "source": "villages"
+    },
+    {
+      "name": "Pale",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.366457,
+      "lon": 73.88611,
+      "source": "villages"
+    },
+    {
+      "name": "Pale",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.595524,
+      "lon": 74.129838,
+      "source": "villages"
+    },
+    {
+      "name": "Pale (CT)",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.470655,
+      "lon": 74.065752,
+      "source": "villages"
+    },
+    {
+      "name": "Paliem",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.572514,
+      "lon": 73.823497,
+      "source": "villages"
+    },
+    {
+      "name": "Paliem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.708195,
+      "lon": 73.71445,
+      "source": "villages"
+    },
+    {
+      "name": "Parcem (CT)",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.664946,
+      "lon": 73.773476,
+      "source": "villages"
+    },
+    {
+      "name": "Paroda",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.222637,
+      "lon": 74.047052,
+      "source": "villages"
+    },
+    {
+      "name": "Parra",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.571007,
+      "lon": 73.784572,
+      "source": "villages"
+    },
+    {
+      "name": "Patiem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.245859,
+      "lon": 74.226628,
+      "source": "villages"
+    },
+    {
+      "name": "Penha-de-Franca (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.518578,
+      "lon": 73.833684,
+      "source": "villages"
+    },
+    {
+      "name": "Pernem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.715721,
+      "lon": 73.806742,
+      "source": "villages"
+    },
+    {
+      "name": "Piiem",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.400265,
+      "lon": 74.085082,
+      "source": "villages"
+    },
+    {
+      "name": "Pilerne (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.52754,
+      "lon": 73.80918,
+      "source": "villages"
+    },
+    {
+      "name": "Piligao",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.557847,
+      "lon": 73.958075,
+      "source": "villages"
+    },
+    {
+      "name": "Pirla",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.106878,
+      "lon": 74.127367,
+      "source": "villages"
+    },
+    {
+      "name": "Pissurlem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.525912,
+      "lon": 74.068087,
+      "source": "villages"
+    },
+    {
+      "name": "Podocem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.578635,
+      "lon": 74.007347,
+      "source": "villages"
+    },
+    {
+      "name": "Poinguinim",
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 14.982169,
+      "lon": 74.097607,
+      "source": "villages"
+    },
+    {
+      "name": "Pomburpa",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.562778,
+      "lon": 73.857437,
+      "source": "villages"
+    },
+    {
+      "name": "Ponchavadi",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.296676,
+      "lon": 74.081529,
+      "source": "villages"
+    },
+    {
+      "name": "Ponda (M Cl)",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.39944,
+      "lon": 74.006982,
+      "source": "villages"
+    },
+    {
+      "name": "Ponocem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.492245,
+      "lon": 74.076852,
+      "source": "villages"
+    },
+    {
+      "name": "Poriem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.586037,
+      "lon": 74.024849,
+      "source": "villages"
+    },
+    {
+      "name": "Poroscodem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.734314,
+      "lon": 73.823024,
+      "source": "villages"
+    },
+    {
+      "name": "Porteem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.136701,
+      "lon": 74.200535,
+      "source": "villages"
+    },
+    {
+      "name": "Potrem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.20804,
+      "lon": 74.259234,
+      "source": "villages"
+    },
+    {
+      "name": "Priol (CT)",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.436486,
+      "lon": 73.992094,
+      "source": "villages"
+    },
+    {
+      "name": "Quedem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.088092,
+      "lon": 74.021649,
+      "source": "villages"
+    },
+    {
+      "name": "Quelaudem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.630337,
+      "lon": 74.097566,
+      "source": "villages"
+    },
+    {
+      "name": "Quelossim",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.390199,
+      "lon": 73.931555,
+      "source": "villages"
+    },
+    {
+      "name": "Quepem (M Cl)",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.21596,
+      "lon": 74.072056,
+      "source": "villages"
+    },
+    {
+      "name": "Querim",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.461157,
+      "lon": 73.999386,
+      "source": "villages"
+    },
+    {
+      "name": "Querim",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.599892,
+      "lon": 74.078353,
+      "source": "villages"
+    },
+    {
+      "name": "Querim",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.71493,
+      "lon": 73.69775,
+      "source": "villages"
+    },
+    {
+      "name": "Quisconda",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.082194,
+      "lon": 74.098217,
+      "source": "villages"
+    },
+    {
+      "name": "Quisconda",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.057656,
+      "lon": 74.090001,
+      "source": "villages"
+    },
+    {
+      "name": "Quitol",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.12708,
+      "lon": 73.981689,
+      "source": "villages"
+    },
+    {
+      "name": "Raia (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.312249,
+      "lon": 73.987836,
+      "source": "villages"
+    },
+    {
+      "name": "Ravona",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.610862,
+      "lon": 74.040342,
+      "source": "villages"
+    },
+    {
+      "name": "Rivem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.621735,
+      "lon": 74.172524,
+      "source": "villages"
+    },
+    {
+      "name": "Rivona",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.142116,
+      "lon": 74.110453,
+      "source": "villages"
+    },
+    {
+      "name": "Rumbrem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.288922,
+      "lon": 74.118607,
+      "source": "villages"
+    },
+    {
+      "name": "Saleli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.562228,
+      "lon": 74.079591,
+      "source": "villages"
+    },
+    {
+      "name": "Salem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.692182,
+      "lon": 73.946702,
+      "source": "villages"
+    },
+    {
+      "name": "Saligao (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.542578,
+      "lon": 73.787606,
+      "source": "villages"
+    },
+    {
+      "name": "Salvador do Mundo (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.538699,
+      "lon": 73.848826,
+      "source": "villages"
+    },
+    {
+      "name": "Sancoale (CT)",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.384151,
+      "lon": 73.88123,
+      "source": "villages"
+    },
+    {
+      "name": "Sancordem",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.403711,
+      "lon": 74.185458,
+      "source": "villages"
+    },
+    {
+      "name": "Sangod",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.352031,
+      "lon": 74.16929,
+      "source": "villages"
+    },
+    {
+      "name": "Sangolda",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.550955,
+      "lon": 73.805974,
+      "source": "villages"
+    },
+    {
+      "name": "Sanquelim (M Cl)",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.555492,
+      "lon": 74.01201,
+      "source": "villages"
+    },
+    {
+      "name": "Santona",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.29554,
+      "lon": 74.156536,
+      "source": "villages"
+    },
+    {
+      "name": "Sanvorcem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.501456,
+      "lon": 74.130937,
+      "source": "villages"
+    },
+    {
+      "name": "Sanvordem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.52182,
+      "lon": 74.170069,
+      "source": "villages"
+    },
+    {
+      "name": "Sanvordem (CT)",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.271151,
+      "lon": 74.113987,
+      "source": "villages"
+    },
+    {
+      "name": "Sao Jose de Areal (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.246152,
+      "lon": 74.016908,
+      "source": "villages"
+    },
+    {
+      "name": "Sarvona",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.585994,
+      "lon": 73.969883,
+      "source": "villages"
+    },
+    {
+      "name": "Sarzora",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.218145,
+      "lon": 73.995956,
+      "source": "villages"
+    },
+    {
+      "name": "Satorem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.564318,
+      "lon": 74.143663,
+      "source": "villages"
+    },
+    {
+      "name": "Satrem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.642302,
+      "lon": 74.223833,
+      "source": "villages"
+    },
+    {
+      "name": "Savoi-Verem",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.484029,
+      "lon": 74.014544,
+      "source": "villages"
+    },
+    {
+      "name": "Sernabatim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.270291,
+      "lon": 73.922079,
+      "source": "villages"
+    },
+    {
+      "name": "Sigao",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.128399,
+      "lon": 74.249703,
+      "source": "villages"
+    },
+    {
+      "name": "Sigao",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.335509,
+      "lon": 74.209578,
+      "source": "villages"
+    },
+    {
+      "name": "Sigonem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.599777,
+      "lon": 74.172088,
+      "source": "villages"
+    },
+    {
+      "name": "Siolim (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.623097,
+      "lon": 73.780068,
+      "source": "villages"
+    },
+    {
+      "name": "Siolim (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.614292,
+      "lon": 73.784822,
+      "source": "villages"
+    },
+    {
+      "name": "Sircaim",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.621841,
+      "lon": 73.877747,
+      "source": "villages"
+    },
+    {
+      "name": "Siridao",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.43954,
+      "lon": 73.866327,
+      "source": "villages"
+    },
+    {
+      "name": "Siroda",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.321734,
+      "lon": 74.045191,
+      "source": "villages"
+    },
+    {
+      "name": "Siroli",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.622924,
+      "lon": 74.065766,
+      "source": "villages"
+    },
+    {
+      "name": "Sirsodem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.484135,
+      "lon": 74.187589,
+      "source": "villages"
+    },
+    {
+      "name": "Sirvoi",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.202694,
+      "lon": 74.090121,
+      "source": "villages"
+    },
+    {
+      "name": "Socorro (CT)",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.557295,
+      "lon": 73.829099,
+      "source": "villages"
+    },
+    {
+      "name": "Sonal",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.542376,
+      "lon": 74.189744,
+      "source": "villages"
+    },
+    {
+      "name": "Sonauli",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.323204,
+      "lon": 74.292076,
+      "source": "villages"
+    },
+    {
+      "name": "Sonus-Vonvoliem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.519383,
+      "lon": 74.056185,
+      "source": "villages"
+    },
+    {
+      "name": "Sulcorna",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.098657,
+      "lon": 74.159337,
+      "source": "villages"
+    },
+    {
+      "name": "Surla",
+      "taluka": "Dharbandora",
+      "district": "South Goa",
+      "lat": 15.435473,
+      "lon": 74.217473,
+      "source": "villages"
+    },
+    {
+      "name": "Surla",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.489649,
+      "lon": 74.035111,
+      "source": "villages"
+    },
+    {
+      "name": "Surla",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.657565,
+      "lon": 74.185679,
+      "source": "villages"
+    },
+    {
+      "name": "Talaulim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.23634,
+      "lon": 73.962142,
+      "source": "villages"
+    },
+    {
+      "name": "Talaulim",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.462625,
+      "lon": 73.887741,
+      "source": "villages"
+    },
+    {
+      "name": "Tamboxem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.757489,
+      "lon": 73.837393,
+      "source": "villages"
+    },
+    {
+      "name": "Tiracol",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.723046,
+      "lon": 73.683162,
+      "source": "villages"
+    },
+    {
+      "name": "Tivim",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.624507,
+      "lon": 73.858688,
+      "source": "villages"
+    },
+    {
+      "name": "Tivrem",
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.507568,
+      "lon": 73.959373,
+      "source": "villages"
+    },
+    {
+      "name": "Torxem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.780894,
+      "lon": 73.855912,
+      "source": "villages"
+    },
+    {
+      "name": "Tudou",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.226591,
+      "lon": 74.226423,
+      "source": "villages"
+    },
+    {
+      "name": "Tuem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.667743,
+      "lon": 73.805017,
+      "source": "villages"
+    },
+    {
+      "name": "Ucassaim",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.58565,
+      "lon": 73.838392,
+      "source": "villages"
+    },
+    {
+      "name": "Uguem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.225096,
+      "lon": 74.192294,
+      "source": "villages"
+    },
+    {
+      "name": "Uguem",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.751514,
+      "lon": 73.839244,
+      "source": "villages"
+    },
+    {
+      "name": "Undorna",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.185669,
+      "lon": 74.161236,
+      "source": "villages"
+    },
+    {
+      "name": "Undorna",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.196001,
+      "lon": 74.188145,
+      "source": "villages"
+    },
+    {
+      "name": "Usgao (CT)",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.435359,
+      "lon": 74.071331,
+      "source": "villages"
+    },
+    {
+      "name": "Ustem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.562182,
+      "lon": 74.20007,
+      "source": "villages"
+    },
+    {
+      "name": "Utorda",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.327127,
+      "lon": 73.914115,
+      "source": "villages"
+    },
+    {
+      "name": "Vadi",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.374013,
+      "lon": 73.985533,
+      "source": "villages"
+    },
+    {
+      "name": "Vagurbem",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.458534,
+      "lon": 74.030502,
+      "source": "villages"
+    },
+    {
+      "name": "Vaguriem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.508467,
+      "lon": 74.084507,
+      "source": "villages"
+    },
+    {
+      "name": "Vainguinim",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.566878,
+      "lon": 73.908852,
+      "source": "villages"
+    },
+    {
+      "name": "Vainguinim",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.586829,
+      "lon": 74.238462,
+      "source": "villages"
+    },
+    {
+      "name": "Valpoi (M Cl)",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.531269,
+      "lon": 74.113255,
+      "source": "villages"
+    },
+    {
+      "name": "Vanelim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.277408,
+      "lon": 73.92876,
+      "source": "villages"
+    },
+    {
+      "name": "Vantem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.486893,
+      "lon": 74.092748,
+      "source": "villages"
+    },
+    {
+      "name": "Varca (CT)",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.220893,
+      "lon": 73.941915,
+      "source": "villages"
+    },
+    {
+      "name": "Varconda",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.724567,
+      "lon": 73.84771,
+      "source": "villages"
+    },
+    {
+      "name": "Velguem",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.505996,
+      "lon": 74.158865,
+      "source": "villages"
+    },
+    {
+      "name": "Velguem",
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.498033,
+      "lon": 74.056966,
+      "source": "villages"
+    },
+    {
+      "name": "Velim",
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.151199,
+      "lon": 73.967655,
+      "source": "villages"
+    },
+    {
+      "name": "Velinga",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.430095,
+      "lon": 73.97027,
+      "source": "villages"
+    },
+    {
+      "name": "Velsao",
+      "taluka": "Mormugao",
+      "district": "South Goa",
+      "lat": 15.359681,
+      "lon": 73.900124,
+      "source": "villages"
+    },
+    {
+      "name": "Verla",
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.5872,
+      "lon": 73.78799,
+      "source": "villages"
+    },
+    {
+      "name": "Verlem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.042765,
+      "lon": 74.257532,
+      "source": "villages"
+    },
+    {
+      "name": "Vichundrem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.098851,
+      "lon": 74.188741,
+      "source": "villages"
+    },
+    {
+      "name": "Viliena",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.166353,
+      "lon": 74.239612,
+      "source": "villages"
+    },
+    {
+      "name": "Virnora",
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.687879,
+      "lon": 73.817375,
+      "source": "villages"
+    },
+    {
+      "name": "Volvoi",
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.493008,
+      "lon": 74.012004,
+      "source": "villages"
+    },
+    {
+      "name": "Xeldem (CT)",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.240819,
+      "lon": 74.08332,
+      "source": "villages"
+    },
+    {
+      "name": "Xelopo-Buzruco",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.591232,
+      "lon": 74.162614,
+      "source": "villages"
+    },
+    {
+      "name": "Xelopo-Curdo",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.489612,
+      "lon": 74.176282,
+      "source": "villages"
+    },
+    {
+      "name": "Xelpem",
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.204451,
+      "lon": 74.169834,
+      "source": "villages"
+    },
+    {
+      "name": "Xic-Xelvona",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.270848,
+      "lon": 74.080922,
+      "source": "villages"
+    },
+    {
+      "name": "Zanodem",
+      "taluka": "Quepem",
+      "district": "South Goa",
+      "lat": 15.198829,
+      "lon": 74.141763,
+      "source": "villages"
+    },
+    {
+      "name": "Zormen",
+      "taluka": "Sattari",
+      "district": "North Goa",
+      "lat": 15.569753,
+      "lon": 74.101753,
+      "source": "villages"
+    }
+  ]
+}

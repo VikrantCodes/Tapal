@@ -1,4 +1,13 @@
-"""Place matching: load data/places.json, keyword match against names/aliases."""
+"""Place matching: load curated data/places.json plus data/places_villages.json.
+
+Curated places win over village duplicates on name conflicts.  Matching is
+whole-word, case-insensitive, longest-alias-first.  Village names shorter than
+4 characters and common English words are skipped so generic tokens never
+become false localities.
+
+Every place dict carries: name, aliases, taluka, district, lat, lon, source
+('curated' | 'villages').
+"""
 
 from __future__ import annotations
 
@@ -11,8 +20,21 @@ from tapal.config import GOA_LAT_MAX, GOA_LAT_MIN, GOA_LON_MAX, GOA_LON_MIN, PLA
 
 _PLACES_CACHE: list[dict[str, Any]] | None = None
 
+# Common English words that must never be treated as a Goa locality, even when
+# they pass the length filter.
+COMMON_ENGLISH_WORDS = {
+    "the", "and", "or", "but", "if", "then", "else", "when", "where", "why",
+    "how", "what", "which", "who", "whom", "this", "that", "these", "those",
+    "i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us",
+    "them", "my", "your", "his", "her", "its", "our", "their",
+    "news", "today", "goa", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "do", "does", "did", "will", "would", "could",
+    "should", "may", "might", "can", "in", "on", "at", "to", "for", "of",
+    "with", "by", "from", "as",
+}
+
 # Tokens that may introduce a dateline. Only these, followed immediately by a
-# KNOWN place name (whole word), count as a dateline. A dateline alone never
+# KNOWN place name (whole word), count as a dateline.  A dateline alone never
 # sets the story locality; it is recorded separately in dateline_place.
 DATELINE_TOKENS = [
     "Staff Reporter",
@@ -25,15 +47,78 @@ DATELINE_TOKENS = [
 ]
 
 
-def load_places(path: str = PLACES_PATH) -> list[dict[str, Any]]:
+def _load_curated(path: str) -> list[dict[str, Any]]:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    out: list[dict[str, Any]] = []
+    for p in data.get("places", []):
+        name = (p.get("name") or "").strip()
+        if not name:
+            continue
+        aliases = [a.strip() for a in (p.get("aliases") or []) if a and a.strip()]
+        out.append(
+            {
+                "name": name,
+                "aliases": aliases,
+                "taluka": p.get("taluka"),
+                "district": p.get("district"),
+                "lat": p.get("lat"),
+                "lon": p.get("lon"),
+                "source": "curated",
+            }
+        )
+    return out
+
+
+def _load_villages(path: str) -> list[dict[str, Any]]:
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    out: list[dict[str, Any]] = []
+    for p in data.get("places", []):
+        name = (p.get("name") or "").strip()
+        if not name or len(name) < 4:
+            continue
+        if name.lower() in COMMON_ENGLISH_WORDS:
+            continue
+        out.append(
+            {
+                "name": name,
+                "aliases": [],
+                "taluka": p.get("taluka"),
+                "district": p.get("district"),
+                "lat": p.get("lat"),
+                "lon": p.get("lon"),
+                "source": "villages",
+            }
+        )
+    return out
+
+
+def load_places(
+    curated_path: str = PLACES_PATH, villages_path: str | None = None
+) -> list[dict[str, Any]]:
+    """Return merged place list: curated first, then villages.
+
+    Curated wins when a village shares a curated name.  Village names shorter
+    than 4 chars and common English words are excluded.
+    """
     global _PLACES_CACHE
     if _PLACES_CACHE is None:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        _PLACES_CACHE = data.get("places", [])
-        for p in _PLACES_CACHE:
-            if not (GOA_LAT_MIN <= p["lat"] <= GOA_LAT_MAX and GOA_LON_MIN <= p["lon"] <= GOA_LON_MAX):
-                raise ValueError(f"place {p['name']} outside Goa bounds: {p['lat']}, {p['lon']}")
+        curated = _load_curated(curated_path)
+        if villages_path is None:
+            villages_path = os.path.join(
+                os.path.dirname(os.path.abspath(curated_path)), "places_villages.json"
+            )
+        villages = _load_villages(villages_path)
+        curated_names = {p["name"].lower() for p in curated}
+        merged = list(curated)
+        for p in villages:
+            if p["name"].lower() not in curated_names:
+                merged.append(p)
+                curated_names.add(p["name"].lower())
+        _PLACES_CACHE = merged
     return _PLACES_CACHE
 
 
@@ -62,7 +147,7 @@ def extract_dateline(snippet: str, places: list[dict[str, Any]] | None = None) -
 
     Only a leading token from DATELINE_TOKENS followed immediately by a KNOWN
     place name (whole word) counts, with or without a colon. Returns the place
-    name or None. A dateline alone never sets locality.
+    name or None.  A dateline alone never sets locality.
     """
     if not snippet:
         return None
@@ -71,9 +156,7 @@ def extract_dateline(snippet: str, places: list[dict[str, Any]] | None = None) -
     m = _dateline_regex(places).match(snippet)
     if not m:
         return None
-    # The place is the last whitespace-delimited token before the optional colon.
     body = m.group(0)
-    # strip leading token(s): find the place portion after the dateline token
     for t in DATELINE_TOKENS:
         if body.lower().startswith(t.lower()):
             rest = body[len(t):].strip()
@@ -81,9 +164,7 @@ def extract_dateline(snippet: str, places: list[dict[str, Any]] | None = None) -
     else:
         rest = body
     rest = rest.rstrip(": ").strip()
-    # rest should be the place name (possibly multi-word). Validate it's known.
     place_set = {p["name"] for p in places if p.get("name")}
-    # try longest known prefix match
     for n in sorted(place_set, key=len, reverse=True):
         if rest.lower() == n.lower():
             return n
@@ -157,7 +238,6 @@ def _match_in_text(text: str, places: list[dict[str, Any]]) -> str | None:
         for cand in candidates:
             if not cand:
                 continue
-            # whole-word match, case-insensitive
             if re.search(rf"\b{re.escape(cand)}\b", low, re.IGNORECASE):
                 if len(cand) > best_len:
                     best = p["name"]

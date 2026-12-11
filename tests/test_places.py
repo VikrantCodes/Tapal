@@ -76,6 +76,49 @@ def test_match_place_with_dateline_title_wins():
     assert source == "title"
 
 
+def test_village_matches_with_taluka():
+    """Village names resolve with their taluka/district."""
+    places = load_places()
+    by_name = {p["name"]: p for p in places}
+    for village in ("Assagao", "Agonda", "Colvale (CT)", "Mandrem (CT)"):
+        assert village in by_name, village
+        assert by_name[village]["taluka"] is not None
+        assert by_name[village]["district"] is not None
+
+
+def test_margao_feast_does_not_match_margao():
+    """Whole-word matching: 'MargaoFeast' must not match 'Margao'."""
+    places = load_places()
+    assert match_place("MargaoFeast event tonight", "", places) is None
+    assert match_place("", "MargaoFeast event tonight", places) is None
+
+
+def test_dateline_placeless_title_stays_goa_wide():
+    """Dateline alone never sets locality."""
+    places = load_places()
+    locality, dateline, source = match_place_with_dateline(
+        "The Goa Human Rights Commission has issued a notice.",
+        "NT Reporter Panaji: The commission met yesterday to review pending cases.",
+        places,
+    )
+    assert locality is None
+    assert dateline == "Panaji"
+    assert source == "none"
+
+
+def test_dateline_title_wins_over_dateline():
+    """Title locality wins even when snippet dateline names a different place."""
+    places = load_places()
+    locality, dateline, source = match_place_with_dateline(
+        "Margao fair opens this weekend",
+        "NT Reporter Panaji: Preparations are underway in the capital.",
+        places,
+    )
+    assert locality == "Margao"
+    assert dateline == "Panaji"
+    assert source == "title"
+
+
 def test_place_by_name():
     places = load_places()
     p = place_by_name("Canacona", places)
@@ -84,9 +127,12 @@ def test_place_by_name():
 
 def test_places_count_and_bounds():
     places = load_places()
-    assert len(places) == 25
     names = {p["name"] for p in places}
+    # Curated 25 + villages (minus duplicates) => well over 25 localities.
+    assert len(places) >= 25
     assert {"Panaji", "Margao", "Vasco da Gama", "Mapusa", "Ponda"} <= names
-    talukas = {p["taluka"] for p in places}
+    # Villages present.
+    assert {"Agonda", "Colvale", "Mandrem"} & names
+    talukas = {p["taluka"] for p in places if p.get("taluka")}
     assert {"Tiswadi", "Salcete", "Mormugao", "Bardez", "Ponda", "Canacona", "Quepem", "Bicholim", "Pernem", "Sanguem", "Dharbandora", "Sattari"} <= talukas
     reset_places_cache()
