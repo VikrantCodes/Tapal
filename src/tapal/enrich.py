@@ -1,5 +1,6 @@
-"""Enrichment: per-article single-label classification via the LLM (ENRICH_MODEL
-only), rule-based locality/sentiment, LLM summaries only for govt_scheme articles.
+"""Enrichment: per-article single-label classification via the native Ollama
+tagger (ENRICH_MODEL only), rule-based locality/sentiment, LLM summaries only
+for govt_scheme articles via LiteLLM.
 
 Every article keeps a provenance: tag_source ('llm'|'rules') and
 summary_source ('llm'|'rules'|'none').  Rules are the fallback when the small
@@ -9,64 +10,22 @@ local model cannot produce a usable label.
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any
 
 from tapal.classify_rules import classify, sentiment
-from tapal.config import BATCH_SIZE, CATEGORIES, ENRICH_MODEL, LLM_TIMEOUT, OLLAMA_API_BASE
+from tapal.config import CATEGORIES, ENRICH_MODEL, LLM_TIMEOUT, OLLAMA_API_BASE, OLLAMA_TAG
 from tapal.index import add_articles as index_add
+from tapal import tagger
 from tapal.llm import chat_completion
 from tapal.store import connect, get_articles
 
-import litellm
-import requests
-
 logger = logging.getLogger("tapal.enrich")
-
-litellm.drop_params = True
-
-THINK_RE = re.compile(r"```.*?```", re.S)
-
-CLASSIFY_EXAMPLES = [
-    ("Panaji water supply plan", "Panaji plans alternative water supply.", "civic"),
-    ("Two hurt in Margao crash", "A car and scooter collided on Margao main road injuring two people.", "accident"),
-]
 
 SUMMARY_EXAMPLES = [
     ("Quepem water supply scheme", "goa.gov.in",
      "The Goa government launched a water supply scheme for farmers in Quepem.",
      "Quepem water supply scheme launched for farmers."),
 ]
-
-
-def _classify_messages(title: str, snippet: str) -> list[dict]:
-    """Build chat messages with few-shot examples as real user/assistant turns."""
-    s = (snippet or "")[:300]
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "Classify the Goa news headline into exactly one category. "
-                f"Allowed categories: {', '.join(CATEGORIES)}. "
-                "Answer with exactly one category word, lowercase, no punctuation."
-            ),
-        }
-    ]
-    for t, sn, c in CLASSIFY_EXAMPLES:
-        messages.append(
-            {
-                "role": "user",
-                "content": f"TITLE: {t}\nSNIPPET: {sn}\nLABEL:",
-            }
-        )
-        messages.append({"role": "assistant", "content": c})
-    messages.append(
-        {
-            "role": "user",
-            "content": f"TITLE: {title}\nSNIPPET: {s}\nLABEL:",
-        }
-    )
-    return messages
 
 
 def _summary_prompt(title: str, source: str, snippet: str) -> str:
@@ -86,113 +45,8 @@ def _summary_prompt(title: str, source: str, snippet: str) -> str:
     )
 
 
-def _strip_label(text: str) -> str:
-    """Strip surrounding punctuation and quotes from a candidate label."""
-    return text.strip().strip('"\'.,:;()[]{}').strip()
-
-
-def _parse_label_constrained(text: str, categories: list[str] | None = None) -> str | None:
-    """Parse a model output into a single category label (strict).
-
-    Rules:
-      * lowercase, strip punctuation/quotes;
-      * reject output longer than 5 words;
-      * reject output containing 3 or more allowed labels (an echo of the
-        instruction);
-      * accept an exact single allowed label.
-    Returns the category or None if unparsable / rejected.
-    """
-    if not text:
-        return None
-    if categories is None:
-        categories = CATEGORIES
-    cat_set = set(categories)
-    cleaned = _strip_label(text).lower()
-    if not cleaned:
-        return None
-    words = cleaned.split()
-    if len(words) > 5:
-        return None  # too long to be a single label
-    found = [w for w in words if w in cat_set]
-    if not found:
-        return None
-    unique = set(found)
-    if len(unique) > 1:
-        return None  # ambiguous: echoes multiple labels
-    return unique.pop()
-
-
-def _message_text(message) -> str:
-    """Return the message text, preferring ``content`` and falling back to
-    ``reasoning_content`` for reasoning models that emit no ``content``."""
-    content = getattr(message, "content", None) or ""
-    reasoning = getattr(message, "reasoning_content", None) or ""
-    return content.strip() or reasoning.strip()
-
-
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "category": {
-            "type": "string",
-            "enum": list(CATEGORIES),
-        }
-    },
-    "required": ["category"],
-    "additionalProperties": False,
-}
-
-
-def _label_category(title: str, snippet: str) -> tuple[str, str, int]:
-    """Return (category, tag_source, per_article_retries).
-
-    LLM single-label classification with a constrained JSON-schema output.
-    Anything unusable (empty, too long, ambiguous, echo) falls back to rules.
-    """
-    retries = 0
-    messages = _classify_messages(title, snippet)
-    text = ""
-    try:
-        text = chat_completion(
-            messages,
-            role="enrich",
-            response_format=SCHEMA,
-            temperature=0,
-            max_tokens=16,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("LLM classify call failed: %s", exc)
-        text = ""
-    label = _parse_label_constrained(text)
-    if label is None:
-        retries += 1
-        try:
-            text = chat_completion(
-                messages,
-                role="enrich",
-                response_format=SCHEMA,
-                temperature=0,
-                max_tokens=16,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("LLM classify retry failed: %s", exc)
-            text = ""
-        label = _parse_label_constrained(text)
-    if label is not None:
-        return label, "llm", retries
-    return classify(title, snippet), "rules", retries
-
-
-def _extract_text(message) -> str:
-    """Combine content + reasoning_content and strip think blocks."""
-    content = getattr(message, "content", None) or ""
-    reasoning = getattr(message, "reasoning_content", None) or ""
-    text = (content + "\n" + reasoning).strip()
-    return THINK_RE.sub("", text).strip()
-
-
 def _label_summary(title: str, source: str, snippet: str) -> tuple[str, str]:
-    """Return (summary, summary_source). LLM summary; 'none' on failure."""
+    """Return (summary, summary_source). LLM summary via LiteLLM; 'none' on failure."""
     prompt = _summary_prompt(title, source, snippet)
     messages = [
         {"role": "system", "content": "You write a one-sentence news summary."},
@@ -210,30 +64,31 @@ def _label_summary(title: str, source: str, snippet: str) -> tuple[str, str]:
     return "", "none"
 
 
-def enrich_rows(articles: list[dict], retry_rules: bool = False) -> list[dict[str, Any]]:
-    """Classify each article with a single-label LLM call, rules as fallback.
+def enrich_rows(articles: list[dict]) -> list[dict[str, Any]]:
+    """Classify each article with a single-label native Ollama call, rules as fallback.
 
     Locality stays keyword-based (already in the row); sentiment is rule-based.
-    LLM summaries are produced only for govt_scheme articles.
+    LLM summaries are produced only for govt_scheme articles via LiteLLM.
     Returns enriched rows with tag_source and summary_source set.
     """
     enriched: list[dict[str, Any]] = []
     llm_tagged = 0
     rules_used = 0
     failed_calls = 0
-    per_article_retries = 0
 
     for article in articles:
         title = article.get("title") or ""
         snippet = article.get("snippet") or ""
         source = article.get("source") or ""
 
-        category, tag_source, retries = _label_category(title, snippet)
-        per_article_retries += retries
-        if tag_source == "llm":
-            llm_tagged += 1
-        else:
+        category = tagger.label_category(title, snippet)
+        if category is None:
+            category = classify(title, snippet)
+            tag_source = "rules"
             rules_used += 1
+        else:
+            tag_source = "llm"
+            llm_tagged += 1
 
         summary = ""
         summary_source = "none"
@@ -255,14 +110,14 @@ def enrich_rows(articles: list[dict], retry_rules: bool = False) -> list[dict[st
         )
 
     logger.info(
-        "Enrichment: LLM tagged %d, rules %d, failed LLM calls %d, per-article retries %d",
-        llm_tagged, rules_used, failed_calls, per_article_retries,
+        "Enrichment: LLM tagged %d, rules %d, failed LLM calls %d",
+        llm_tagged, rules_used, failed_calls,
     )
     return enriched
 
 
 def enrich(db_path: str | None = None, retry_rules: bool = False, force: bool = False) -> int:
-    """Enrich articles via single-label LLM classification (ENRICH_MODEL only).
+    """Enrich articles via single-label native Ollama classification (ENRICH_MODEL only).
 
     Default: rows with tag_source IS NULL OR tag_source='rules'.
     --retry-rules: rows with tag_source='rules'.
@@ -295,7 +150,7 @@ def enrich(db_path: str | None = None, retry_rules: bool = False, force: bool = 
         {"id": r[0], "title": r[1] or "", "snippet": r[2] or "", "source": r[3] or ""}
         for r in rows
     ]
-    enriched = enrich_rows(data, retry_rules=retry_rules)
+    enriched = enrich_rows(data)
 
     conn = connect(db_path)
     try:
@@ -326,7 +181,7 @@ def enrich(db_path: str | None = None, retry_rules: bool = False, force: bool = 
 
 
 def eval_tagger(db_path: str | None = None, gold_path: str | None = None) -> str:
-    """Compare the LLM single-label classifier vs keyword rules.
+    """Compare the native Ollama single-label classifier vs keyword rules.
 
     With ``gold_path``: evaluates only gold-labeled rows against the gold
     labels (never uses rules as ground truth). Prints per-method accuracy and
@@ -361,8 +216,8 @@ def eval_tagger(db_path: str | None = None, gold_path: str | None = None) -> str
     confusion: dict[tuple[str, str], int] = {}
     disagreements: list[tuple[int, str, str, str]] = []
     for rid, title, snippet, cat_rules, _tag_source in rows:
-        cat_llm, tag_source_llm, _retries = _label_category(title, snippet)
-        if tag_source_llm == "llm":
+        cat_llm = tagger.label_category(title, snippet)
+        if cat_llm is not None:
             llm_valid += 1
             key = (cat_rules or "none", cat_llm)
             confusion[key] = confusion.get(key, 0) + 1
@@ -409,6 +264,7 @@ def _prf(golds: list[str], preds: list[str], labels: list[str]) -> dict[str, dic
 
 def _eval_tagger_gold(gold_path: str) -> str:
     """Evaluate rules and LLM against a gold-labeled CSV."""
+    from tapal.places import load_places, match_place
     from tapal.store import load_gold
 
     rows = load_gold(gold_path)
@@ -432,8 +288,8 @@ def _eval_tagger_gold(gold_path: str) -> str:
         gold_cat = (r.get("gold_category") or "").strip()
         golds.append(gold_cat)
         rules_preds.append(classify(title, snippet))
-        cat_llm, _tag, _retries = _label_category(title, snippet)
-        llm_preds.append(cat_llm)
+        cat_llm = tagger.label_category(title, snippet)
+        llm_preds.append(cat_llm if cat_llm is not None else "none")
 
         place_gold = (r.get("gold_place") or "").strip()
         if place_gold:
@@ -479,10 +335,7 @@ def debug_tag(db_path: str | None = None, n: int = 10) -> str:
     """Debug the LLM tagger on the first n articles.
 
     For each article, prints the exact prompt, the raw model output (repr),
-    and the parsed label or parse error.  Also reports valid-label rate and,
-    if more than half the articles fail, switches to rules-first mode in the
-    log.  If two Ollama models are installed, prints valid-label rates side
-    by side for comparison.
+    and the parsed label or parse error.  Also reports valid-label rate.
     """
     from tapal.config import db_path as _db_path
     from tapal.store import connect
@@ -498,81 +351,39 @@ def debug_tag(db_path: str | None = None, n: int = 10) -> str:
     if not rows:
         return "debug-tag: no articles to debug."
 
-    lines = [f"debug-tag: first {len(rows)} articles with model {ENRICH_MODEL}"]
+    lines = [f"debug-tag: first {len(rows)} articles with model {OLLAMA_TAG}"]
     valid = 0
     total = len(rows)
     for rid, title, snippet in rows:
-        messages = _classify_messages(title, snippet)
-        prompt_text = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in messages)
+        prompt = (
+            f"TITLE: {title}\nSNIPPET: {(snippet or '')[:300]}\nLABEL:"
+        )
         text = ""
         try:
-            text = chat_completion(
-                messages, role="enrich", response_format=SCHEMA, temperature=0, max_tokens=16
-            )
+            cat = tagger.label_category(title, snippet)
         except Exception as exc:  # noqa: BLE001
             text = f"<ERROR: {exc}>"
-        label = _parse_label_constrained(text)
-        status = label if label is not None else "PARSE-FAIL"
-        if label is not None:
+            cat = None
+        # Re-fetch raw output for display by calling tagger directly is not
+        # possible (label_category returns only the label); render status.
+        status = cat if cat is not None else "PARSE-FAIL"
+        if cat is not None:
             valid += 1
         lines.append("")
         lines.append(f"--- article id={rid}: {title[:80]}")
-        lines.append(f"PROMPT:\n{prompt_text}")
-        lines.append(f"RAW OUTPUT (repr): {text!r}")
+        lines.append(f"PROMPT:\n{prompt}")
         lines.append(f"PARSED LABEL: {status}")
 
     rate = valid / total * 100 if total else 0.0
     lines.append("")
     lines.append(f"valid-label rate: {valid}/{total} ({rate:.1f}%)")
-    if rate > 50:
+    if rate < 80:
         lines.append(
-            f"RULES-FIRST MODE: {ENRICH_MODEL} fails on more than half of articles "
-            f"({rate:.1f}% valid); falling back to rules-based tagging."
+            f"MODEL UNSUITABLE FOR TAGGING: {OLLAMA_TAG} valid rate {rate:.1f}% < 80%; "
+            f"tagging stays rules-only."
         )
         logger.warning(
-            "ENRICH_MODEL %s fails on >half of articles (%.1f%% valid); rules-first mode",
-            ENRICH_MODEL, rate,
+            "ENRICH_MODEL %s valid rate %.1f%% < 80%%; rules-only tagging",
+            OLLAMA_TAG, rate,
         )
-
-    # Compare two installed Ollama models side by side if available.
-    model_rates = _compare_installed_models(rows[: min(len(rows), 5)])
-    if model_rates:
-        lines.append("")
-        lines.append("Model comparison (valid-label rate on first 5 articles):")
-        for m, v, t in model_rates:
-            lines.append(f"  {m}: {v}/{t} ({v/t*100:.1f}%)")
-
     return "\n".join(lines)
-
-
-def _compare_installed_models(rows: list[tuple]) -> list[tuple[str, int, int]]:
-    """If two Ollama models are installed, return (model, valid, total) for each."""
-    try:
-        r = requests.get(f"{OLLAMA_API_BASE.rstrip('/')}/api/tags", timeout=5)
-        tags = r.json().get("models", [])
-    except Exception:  # noqa: BLE001
-        return []
-    model_names = [m.get("name", "") for m in tags if m.get("name")]
-    if len(model_names) < 2:
-        return []
-    results = []
-    for model in model_names[:2]:
-        valid = 0
-        for rid, title, snippet in rows:
-            messages = _classify_messages(title, snippet)
-            try:
-                text = chat_completion(
-                    messages,
-                    role="enrich",
-                    response_format=SCHEMA,
-                    temperature=0,
-                    max_tokens=16,
-                )
-            except Exception:  # noqa: BLE001
-                text = ""
-            if _parse_label_constrained(text) is not None:
-                valid += 1
-        results.append((model, valid, len(rows)))
-    return results
-
-

@@ -61,7 +61,8 @@ def search(
         res = tapal_index.search_debug(text)
         typer.echo(f"query: {res['query']}")
         typer.echo(f"embedder: {res['embedder']}")
-        typer.echo(f"threshold (RAG_MAX_DISTANCE): {res['threshold']}")
+        typer.echo(f"strict: {res['strict']}   loose: {res['loose']}")
+        typer.echo(f"metric: {res['metric']}")
         if "error" in res:
             typer.echo(f"error: {res['error']}")
             return
@@ -71,7 +72,7 @@ def search(
             m = h["metadata"]
             dist = h["distance"]
             dist_str = f"{dist:.4f}" if dist is not None else "N/A"
-            flag = " ABOVE_THRESHOLD" if h.get("above_threshold") else ""
+            flag = " ACCEPTED" if h.get("accepted") else " dropped"
             typer.echo(
                 f"  {dist_str}{flag} | {m.get('title') or ''} | "
                 f"{m.get('locality') or 'Goa-wide'} | {m.get('source') or ''}"
@@ -99,7 +100,7 @@ def calibrate_rag(
     demo: str = typer.Option("data/sample_articles.csv", "--demo", help="Path to demo CSV."),
     top_k: int = typer.Option(10, "--top-k", help="Top-K hits per probe."),
 ):
-    """Calibrate RAG_MAX_DISTANCE using demo data and probe queries."""
+    """Probe RAG distances using demo data and suggest RAG_STRICT."""
     from tapal import index as tapal_index
     typer.echo(tapal_index.calibrate_rag(probes_path=probes, demo_csv=demo, top_k=top_k))
 
