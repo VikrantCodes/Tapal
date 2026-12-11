@@ -1,7 +1,7 @@
 PYTHON ?= python3
 PIP    ?= $(PYTHON) -m pip
 
-.PHONY: install test lint run demo scrape enrich ask brief insights progress reset doctor models deploy
+.PHONY: install test lint run demo scrape enrich ask brief insights reset doctor models relevance deploy
 
 install:
 	$(PIP) install -e ".[dev]"
@@ -31,8 +31,8 @@ brief:
 insights:
 	$(PYTHON) -m tapal.cli insights
 
-progress:
-	$(PYTHON) -m tapal.cli progress
+relevance:
+	$(PYTHON) -m tapal.cli relevance --all
 
 models:
 	$(PYTHON) -m tapal.cli providers

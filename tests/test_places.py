@@ -50,17 +50,22 @@ def test_strip_dateline():
     assert strip_dateline("No dateline here.", places) == "No dateline here."
 
 
-def test_match_place_with_dateline_stays_goa_wide():
-    """Title has no place, snippet body has no place -> Goa-wide, dateline recorded."""
+def test_match_place_uses_the_dateline_when_nothing_else_is_named():
+    """The newsroom's own dateline is the best locality available.
+
+    "NT Reporter Panaji" says where the story happened.  When the title and
+    the body name no other place, the dateline is used - it must still never
+    override an explicit place in the text.
+    """
     places = load_places()
     locality, dateline, source = match_place_with_dateline(
         "Rights panel asks Finance Secy to act against arbitrary pension recoveries",
         "NT Reporter Panaji: The rights panel has asked the Finance Secretary to act.",
         places,
     )
-    assert locality is None
+    assert locality == "Panaji"
     assert dateline == "Panaji"
-    assert source == "none"
+    assert source == "dateline"
 
 
 def test_match_place_with_dateline_title_wins():
@@ -93,17 +98,17 @@ def test_margao_feast_does_not_match_margao():
     assert match_place("", "MargaoFeast event tonight", places) is None
 
 
-def test_dateline_placeless_title_stays_goa_wide():
-    """Dateline alone never sets locality."""
+def test_dateline_sets_the_locality_when_the_text_names_none():
+    """A dateline naming a Goa place resolves to that place."""
     places = load_places()
     locality, dateline, source = match_place_with_dateline(
         "The Goa Human Rights Commission has issued a notice.",
         "NT Reporter Panaji: The commission met yesterday to review pending cases.",
         places,
     )
-    assert locality is None
+    assert locality == "Panaji"
     assert dateline == "Panaji"
-    assert source == "none"
+    assert source == "dateline"
 
 
 def test_dateline_title_wins_over_dateline():

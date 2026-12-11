@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import html
 import math
+import os
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -86,13 +87,29 @@ def _init_state() -> None:
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
-    st.session_state.setdefault("dark_mode", True)
+    st.session_state.setdefault("theme_preference", "System")
     st.session_state.setdefault("model_choices", None)
     st.session_state.setdefault("refresh_log", "")
 
 
 def _theme() -> Theme:
-    return get_theme(bool(st.session_state.get("dark_mode", True)))
+    """Resolve the theme.
+
+    The preference is one of System, Light or Dark.  "System" follows the
+    operating system: Streamlit reports the browser's colour-scheme
+    preference through ``st.context.theme.type``, so the page and the map
+    both match the device without a reload.
+    """
+    preference = st.session_state.get("theme_preference", "System")
+    if preference == "Dark":
+        return get_theme(True)
+    if preference == "Light":
+        return get_theme(False)
+    context_theme = getattr(st.context, "theme", None) or {}
+    system_type = (context_theme.get("type") or "").lower() if isinstance(context_theme, dict) else ""
+    if system_type == "light":
+        return get_theme(False)
+    return get_theme(True)
 
 
 def _esc(text: object) -> str:
@@ -337,9 +354,15 @@ def _inject_css(theme: Theme) -> None:
           animation: tpPulse 2.2s ease-in-out infinite;
         }}
         @keyframes tpPulse {{ 0%,100% {{ opacity: 1; }} 50% {{ opacity: .3; }} }}
-        .tp-marquee {{ flex: 1; min-width: 0; overflow: hidden; }}
+        .tp-marquee {{
+          flex: 1; min-width: 0; overflow: hidden;
+          /* Fade the edges so text never looks cut off. */
+          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+        }}
         .tp-marquee-track {{
           display: inline-flex; gap: 2.4rem; white-space: nowrap;
+          padding-left: 1.2rem;
           animation: tpScroll 64s linear infinite;
           will-change: transform;
         }}
@@ -404,6 +427,8 @@ def _inject_css(theme: Theme) -> None:
           margin: 0 0 .35rem; font-size: .98rem; font-weight: 600;
           line-height: 1.34; color: {theme.text}; letter-spacing: -0.01em;
         }}
+        .tp-title a {{ color: inherit; text-decoration: none; }}
+        .tp-title a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
         .tp-hook {{
           margin: 0 0 .5rem; font-size: .85rem; line-height: 1.5;
           color: {theme.muted}; font-style: italic;
@@ -417,6 +442,29 @@ def _inject_css(theme: Theme) -> None:
           font-size: .66rem; color: {theme.muted};
         }}
         .tp-chip.live {{ background: {theme.text}; border-color: {theme.text}; color: {theme.bg}; }}
+
+        /* ---------- map controls ---------- */
+        .tp-mapctl-row {{
+          display: flex; align-items: center; gap: .35rem;
+          margin-bottom: .45rem; flex-wrap: wrap;
+        }}
+        .tp-mapctl-label {{
+          font-size: .58rem; font-weight: 700; letter-spacing: .16em;
+          text-transform: uppercase; color: {theme.muted}; margin-right: .2rem;
+        }}
+        .tp-mapctl {{
+          background: {theme.surface}; color: {theme.text};
+          border: 1px solid {theme.border}; border-radius: 8px;
+          min-width: 30px; height: 28px; padding: 0 .5rem;
+          font-size: .78rem; font-weight: 700; cursor: pointer;
+          transition: border-color .15s, background .15s, transform .15s;
+          font-family: 'Inter', system-ui, sans-serif;
+        }}
+        .tp-mapctl:hover {{
+          border-color: {theme.border_strong}; background: {theme.surface_alt};
+          transform: translateY(-1px);
+        }}
+        .tp-mapctl.wide {{ font-size: .7rem; font-weight: 600; }}
 
         /* ---------- panels ---------- */
         .tp-panel {{
@@ -501,12 +549,33 @@ def _render_headline_strip(headlines: list[str]) -> None:
     )
 
 
+def _render_map_controls() -> None:
+    """Zoom in, zoom out, reset and a single pulse toggle.
+
+    The buttons are plain HTML so they can sit in the map's header strip.
+    The client-side bridge picks them up and drives Plotly directly, so no
+    Streamlit rerun happens while the user is exploring the map.
+    """
+    st.markdown(
+        """
+        <div class="tp-mapctl-row">
+          <span class="tp-mapctl-label">Map</span>
+          <button class="tp-mapctl" data-mapctl="zin" title="Zoom in">+</button>
+          <button class="tp-mapctl" data-mapctl="zout" title="Zoom out">&minus;</button>
+          <button class="tp-mapctl wide" data-mapctl="reset" title="Reset the view">Reset</button>
+          <button class="tp-mapctl wide" data-mapctl="pulse" data-state="on">Pulse: On</button>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_sync_bridge() -> None:
-    """Client-side bridge: hovering or scrolling a card highlights its pin.
+    """Client-side bridge: the map follows the feed, and the controls work.
 
     The script runs inside a same-origin iframe, so it can reach the page
-    DOM.  It only touches Plotly directly - no Streamlit rerun is triggered,
-    so scrolling stays smooth.
+    DOM and the parent's Plotly instance.  Everything here is client side: no
+    Streamlit rerun is triggered, so scrolling and zooming stay smooth.
     """
     import streamlit.components.v1 as components
 
@@ -563,6 +632,117 @@ def _render_sync_bridge() -> None:
               try { parentWin.Plotly.Fx.unhover(plot); } catch (e) { /* ignore */ }
             });
           }
+
+          // ---- map controls -------------------------------------------
+          // Plotly widens the x range to preserve the aspect ratio, so the
+          // range the user starts with is not the nominal one in the
+          // figure's meta.  The range each plot is first seen with is
+          // remembered, and Reset returns to exactly that.
+          const homeRanges = new WeakMap();
+
+          function rememberHome() {
+            plots().forEach(function (plot) {
+              if (homeRanges.has(plot)) return;
+              const meta = (plot.layout && plot.layout.meta) || {};
+              const home = meta.home_range;
+              const x = plot.layout.xaxis.range;
+              const y = plot.layout.yaxis.range;
+              if (!x || !y) return;
+              // Reset returns to the full Goa geographic view.  The nominal
+              // range is used so the result does not depend on the width of
+              // the container the chart happens to be in; Plotly then widens
+              // the x axis to preserve the aspect ratio.
+              homeRanges.set(plot, {
+                x: home ? home.x.slice() : x.slice(),
+                y: home ? home.y.slice() : y.slice()
+              });
+            });
+          }
+          // Capture the opening view before the user can zoom.
+          rememberHome();
+          parentWin.setInterval(rememberHome, 800);
+
+          function homeRange(plot) {
+            rememberHome();
+            return homeRanges.get(plot);
+          }
+
+          function zoomBy(factor) {
+            plots().forEach(function (plot) {
+              const x = plot.layout.xaxis.range;
+              const y = plot.layout.yaxis.range;
+              if (!x || !y) return;
+              const cx = (x[0] + x[1]) / 2;
+              const cy = (y[0] + y[1]) / 2;
+              const halfX = (x[1] - x[0]) / 2 * factor;
+              const halfY = (y[1] - y[0]) / 2 * factor;
+              try {
+                parentWin.Plotly.relayout(plot, {
+                  "xaxis.range": [cx - halfX, cx + halfX],
+                  "yaxis.range": [cy - halfY, cy + halfY]
+                }, {
+                  transition: {duration: 320, easing: "cubic-in-out"}
+                });
+              } catch (e) { /* ignore */ }
+            });
+          }
+
+          function resetView() {
+            plots().forEach(function (plot) {
+              const home = homeRange(plot);
+              try {
+                parentWin.Plotly.relayout(plot, {
+                  "xaxis.range": home.x,
+                  "yaxis.range": home.y
+                }, {
+                  transition: {duration: 420, easing: "cubic-in-out"}
+                });
+              } catch (e) { /* ignore */ }
+            });
+          }
+
+          function togglePulse(button) {
+            const on = button.getAttribute("data-state") === "on";
+            plots().forEach(function (plot) {
+              const meta = (plot.layout && plot.layout.meta) || {};
+              const trace = meta.pulse_trace;
+              const interval = meta.pulse_interval_ms || 55;
+              if (on) {
+                try {
+                  parentWin.Plotly.animate(plot, [{
+                    frame: {duration: interval, redraw: false},
+                    transition: {duration: 0, easing: "linear"},
+                    fromcurrent: true,
+                    mode: "immediate"
+                  }], {
+                    frame: {duration: interval, redraw: false},
+                    transition: {duration: 0, easing: "linear"},
+                    fromcurrent: true,
+                    mode: "immediate"
+                  });
+                } catch (e) { /* ignore */ }
+              } else if (trace !== undefined && trace !== null) {
+                try {
+                  parentWin.Plotly.animate(plot, null, {mode: "immediate"});
+                  parentWin.Plotly.restyle(plot, {visible: false}, [trace]);
+                } catch (e) { /* ignore */ }
+              }
+            });
+            button.setAttribute("data-state", on ? "off" : "on");
+            button.textContent = on ? "Pulse: Off" : "Pulse: On";
+          }
+
+          parentDoc.addEventListener("click", function (event) {
+            const target = event.target;
+            if (!target || !target.getAttribute) return;
+            const action = target.getAttribute("data-mapctl");
+            if (!action) return;
+            event.preventDefault();
+            if (action === "zin") zoomBy(0.62);
+            else if (action === "zout") zoomBy(1.62);
+            else if (action === "reset") resetView();
+            else if (action === "pulse") togglePulse(target);
+          });
 
           parentDoc.addEventListener("mouseover", function (event) {
             const target = event.target;
@@ -628,82 +808,165 @@ def _apply_model_choice(model: str) -> None:
 # --------------------------------------------------------------------- header
 
 
-def _render_header(snapshot: dict, headline: str) -> None:
-    """One row: brand, summary, refresh, theme, model, provider health."""
-    overview = snapshot["overview"]
-    updated = (overview.get("latest") or "")[:16].replace("T", " ")
-    summary = (
-        f"<b>{overview['total']:,}</b> stories · <b>{overview['sources']:,}</b> sources"
-        f" · <b>{overview['localities']:,}</b> places"
-        + (f" · updated {updated}" if updated else "")
+def _render_theme_switch() -> None:
+    """A compact three-state theme control: System, Light, Dark."""
+    preference = st.session_state.get("theme_preference", "System")
+    icons = {"System": "🖥", "Light": "☀", "Dark": "🌙"}
+    choice = st.radio(
+        "Theme",
+        ["System", "Light", "Dark"],
+        horizontal=True,
+        index=["System", "Light", "Dark"].index(preference),
+        key="theme_toggle",
+        label_visibility="collapsed",
+        format_func=lambda value: icons.get(value, value),
     )
+    if choice != preference:
+        st.session_state.theme_preference = choice
+        settings.set_setting("theme_preference", choice)
+        st.rerun()
 
-    health = None
+
+def _provider_health() -> tuple[str, bool]:
+    """The active provider's name and whether it is reachable."""
     for entry in provider_status()["health"]:
         if entry.provider == MODEL_PROVIDER:
-            health = entry
-            break
-    state = "on" if health and health.ok else "off"
-    label = MODEL_PROVIDER if health and health.ok else f"{MODEL_PROVIDER} offline"
+            return entry.provider, bool(entry.ok)
+    return MODEL_PROVIDER, False
 
-    brand_col, summary_col, controls_col = st.columns([2, 5, 4])
+
+def _render_settings_popover() -> None:
+    """The ⚙️ settings popover: provider, model, endpoints and data actions."""
+    with st.popover("⚙️", help="Provider, model and data settings"):
+        st.markdown("##### Inference")
+        providers_list = ["lmstudio", "ollama", "litellm"]
+        chosen_provider = st.selectbox(
+            "Provider", providers_list,
+            index=providers_list.index(MODEL_PROVIDER)
+            if MODEL_PROVIDER in providers_list else 0,
+            key="settings_provider",
+        )
+        if chosen_provider != MODEL_PROVIDER:
+            os.environ["MODEL_PROVIDER"] = chosen_provider
+            st.session_state["applied_model"] = ""
+            st.rerun()
+
+        models, problem = _available_models()
+        if models:
+            remembered = settings.selected_model()
+            current = (
+                remembered if remembered in models
+                else st.session_state.get("applied_model")
+                if st.session_state.get("applied_model") in models
+                else models[0]
+            )
+            chosen_model = st.selectbox(
+                "Model", models, index=models.index(current), key="settings_model"
+            )
+            if chosen_model != st.session_state.get("applied_model"):
+                _apply_model_choice(chosen_model)
+                st.session_state["applied_model"] = chosen_model
+        else:
+            st.caption(problem or "Provider unreachable")
+
+        st.text_input("Model base URL", value=os.environ.get("MODEL_BASE_URL", ""),
+                      key="settings_base_url")
+        st.text_input("API key", value=os.environ.get("MODEL_API_KEY", ""),
+                      key="settings_api_key", type="password")
+
+        st.divider()
+        st.markdown("##### Data")
+        if st.button("Scrape now", key="settings_scrape", width="stretch", disabled=DEMO_MODE):
+            _run_scrape()
+        if st.button("Refresh data", key="settings_refresh", width="stretch", type="primary"):
+            _run_refresh()
+        st.caption(
+            f"Provider `{MODEL_PROVIDER}` · "
+            f"model `{st.session_state.get('applied_model') or 'default'}`"
+        )
+
+
+def _render_header(snapshot: dict, headline: str) -> None:
+    """One clean row: wordmark, ticker, refresh, theme, settings."""
+    brand_col, ticker_col, controls_col = st.columns([2, 6, 4])
     with brand_col:
         st.markdown(
-            f'<div class="tp-header" style="padding:.55rem .8rem;">'
-            f'<div class="tp-brand">Tapal <em>Goa</em></div></div>',
+            '<div class="tp-header" style="padding:.55rem .85rem;">'
+            '<div class="tp-brand">Tapal <em>Goa</em></div></div>',
             unsafe_allow_html=True,
         )
-    with summary_col:
+    with ticker_col:
+        ticker = (
+            '<span class="tp-live"></span><b>Now</b> &nbsp;'
+            + _esc(headline) if headline else "<span class='tp-muted'>No stories yet</span>"
+        )
         st.markdown(
-            f'<div class="tp-header" style="padding:.55rem .8rem;border-left:none;'
-            f'border-right:none;border-radius:0;">'
-            f'<div class="tp-summary">{summary}</div></div>',
+            '<div class="tp-header" style="padding:.55rem .85rem;border-left:none;'
+            'border-right:none;border-radius:0;">'
+            f'<div class="tp-summary">{ticker}</div></div>',
             unsafe_allow_html=True,
         )
     with controls_col:
-        c1, c2, c3, c4 = st.columns([1.15, 1, 1.5, 1])
+        c1, c2, c3 = st.columns([1.6, 1.5, 0.7])
         with c1:
-            if st.button("Refresh data", width="stretch", type="primary"):
+            if st.button("Refresh data", key="header_refresh", width="stretch", type="primary"):
                 _run_refresh()
         with c2:
-            mode = st.radio(
-                "Theme", ["Dark", "Light"], horizontal=True,
-                index=0 if st.session_state.get("dark_mode", True) else 1,
-                key="theme_toggle", label_visibility="collapsed",
-            )
-            if (mode == "Dark") != bool(st.session_state.get("dark_mode", True)):
-                st.session_state.dark_mode = mode == "Dark"
-                settings.set_setting("dark_mode", "1" if mode == "Dark" else "0")
-                st.rerun()
+            _render_theme_switch()
         with c3:
-            models, problem = _available_models()
-            if models:
-                remembered = settings.selected_model()
-                current = (
-                    remembered if remembered in models
-                    else st.session_state.get("applied_model")
-                    if st.session_state.get("applied_model") in models
-                    else models[0]
-                )
-                chosen = st.selectbox(
-                    "Model", models, index=models.index(current),
-                    key="model_picker", label_visibility="collapsed",
-                )
-                if chosen != st.session_state.get("applied_model"):
-                    _apply_model_choice(chosen)
-                    st.session_state["applied_model"] = chosen
-            else:
-                st.markdown(
-                    f'<div class="tp-health" style="height:38px;align-items:center;">'
-                    f'<span class="tp-led off"></span>{_esc(problem or "no model")}</div>',
-                    unsafe_allow_html=True,
-                )
-        with c4:
-            st.markdown(
-                f'<div class="tp-health" style="height:38px;justify-content:flex-end;">'
-                f'<span class="tp-led {state}"></span>{_esc(label)}</div>',
-                unsafe_allow_html=True,
+            _render_settings_popover()
+
+
+def _render_corpus_metrics(snapshot: dict) -> None:
+    """The corpus summary. One place only - the sidebar."""
+    overview = snapshot["overview"]
+    rows = [
+        ("Stories", f"{overview['total']:,}"),
+        ("Active sources", f"{overview['sources']:,}"),
+        ("Places covered", f"{overview['localities']:,}"),
+        ("Geocoded", f"{overview['located_pct']:.0f}%"),
+        ("Last updated", (overview.get("latest") or "—")[:16].replace("T", " ") or "—"),
+    ]
+    body = "".join(
+        f'<div class="tp-metric"><span>{_esc(k)}</span><b>{_esc(v)}</b></div>'
+        for k, v in rows
+    )
+    st.markdown(f'<div class="tp-metrics">{body}</div>', unsafe_allow_html=True)
+
+
+def _render_ask_model_controls() -> None:
+    """Compact provider / model selector, where LLM questions are asked."""
+    c1, c2 = st.columns([2, 3])
+    with c1:
+        providers_list = ["lmstudio", "ollama", "litellm"]
+        chosen_provider = st.selectbox(
+            "Provider", providers_list,
+            index=providers_list.index(MODEL_PROVIDER)
+            if MODEL_PROVIDER in providers_list else 0,
+            key="ask_provider",
+        )
+        if chosen_provider != MODEL_PROVIDER:
+            os.environ["MODEL_PROVIDER"] = chosen_provider
+            st.session_state["applied_model"] = ""
+            st.rerun()
+    with c2:
+        models, problem = _available_models()
+        if models:
+            remembered = settings.selected_model()
+            current = (
+                remembered if remembered in models
+                else st.session_state.get("applied_model")
+                if st.session_state.get("applied_model") in models
+                else models[0]
             )
+            chosen_model = st.selectbox(
+                "Model", models, index=models.index(current), key="ask_model"
+            )
+            if chosen_model != st.session_state.get("applied_model"):
+                _apply_model_choice(chosen_model)
+                st.session_state["applied_model"] = chosen_model
+        else:
+            st.caption(problem or "Provider unreachable")
 
 
 # ------------------------------------------------------------------- refresh
@@ -761,31 +1024,11 @@ def _reset_filters() -> None:
     st.session_state.zoom_level = "state"
 
 
-def _render_corpus_metrics(snapshot: dict) -> None:
-    """Grounded numbers about the corpus - no scores, no badges."""
-    overview = snapshot["overview"]
-    rows = [
-        ("Stories", f"{overview['total']:,}"),
-        ("Active sources", f"{overview['sources']:,}"),
-        ("Places covered", f"{overview['localities']:,}"),
-        ("Geocoded", f"{overview['located_pct']:.0f}%"),
-        ("Last updated", (overview.get("latest") or "—")[:16].replace("T", " ") or "—"),
-    ]
-    body = "".join(
-        f'<div class="tp-metric"><span>{_esc(k)}</span><b>{_esc(v)}</b></div>'
-        for k, v in rows
-    )
-    st.markdown(f'<div class="tp-metrics">{body}</div>', unsafe_allow_html=True)
-
-
 def _render_sidebar(places) -> None:
     with st.sidebar:
-        st.markdown('<div class="tp-label">Corpus</div>', unsafe_allow_html=True)
-        _render_corpus_metrics(insights.dashboard_snapshot())
-        st.markdown(
-            '<div class="tp-label" style="margin-top:1rem">Filters</div>',
-            unsafe_allow_html=True,
-        )
+        # Filters and actions come first: they are what the user reaches for,
+        # so they must not sit below a tall corpus block.
+        st.markdown('<div class="tp-label">Filters</div>', unsafe_allow_html=True)
 
         cats = distinct(column="category")
         dists = distinct(column="district")
@@ -816,6 +1059,10 @@ def _render_sidebar(places) -> None:
                 "Scrape", width="stretch", type="primary", disabled=DEMO_MODE,
             ):
                 _run_scrape()
+
+        st.divider()
+        st.markdown('<div class="tp-label">Corpus</div>', unsafe_allow_html=True)
+        _render_corpus_metrics(insights.dashboard_snapshot())
         st.caption(DISCLAIMER)
 
 
@@ -883,7 +1130,8 @@ def _story_card(a) -> None:
                 <span class="tp-cat" style="color:{colour}">{_category_mark(cat)} {_esc(cat.replace("_", " "))}</span>
                 <span class="tp-when">{when}</span>
               </div>
-              <p class="tp-title">{title}</p>
+              <p class="tp-title"><a href="{_esc(a.get("link") or "#")}"
+                 target="_blank" rel="noopener noreferrer">{title}</a></p>
               {f'<p class="tp-hook">{hook}</p>' if hook else ''}
               <div class="tp-foot">
                 <span class="tp-chip">{source}</span>
@@ -1110,10 +1358,12 @@ def _run_scrape() -> None:
 def main() -> None:
     _init_state()
 
-    # Restore the saved theme before anything is drawn.
-    saved_theme = settings.get_setting("dark_mode", "1")
+    # Restore the saved theme preference before anything is drawn.
     if "theme_toggle" not in st.session_state:
-        st.session_state.dark_mode = saved_theme != "0"
+        saved = settings.get_setting("theme_preference", "System")
+        st.session_state.theme_preference = (
+            saved if saved in ("System", "Light", "Dark") else "System"
+        )
     theme = _theme()
     _inject_css(theme)
 
@@ -1131,7 +1381,7 @@ def main() -> None:
         set_active_model(remembered)
         st.session_state["applied_model"] = remembered
 
-    recent = get_articles(order_by="published DESC")
+    recent = get_articles(order_by="published DESC", local_only=True)
     headlines = [str(t) for t in recent["title"].head(12).tolist()] if not recent.empty else []
     headline = headlines[0] if headlines else ""
 
@@ -1156,6 +1406,7 @@ def main() -> None:
     df = get_articles(
         category=category, district=district, taluka=taluka,
         sentiment=sentiment, time_range=st.session_state.time_range, search=search,
+        local_only=True,
     )
 
     highlighted_taluka = st.session_state.taluka[0] if st.session_state.taluka else None
@@ -1172,6 +1423,7 @@ def main() -> None:
     with tab_map:
         map_col, panel_col = st.columns([3, 2], vertical_alignment="top")
         with map_col:
+            _render_map_controls()
             _render_legend()
             event = st.plotly_chart(
                 fig, on_select="rerun", key="goamap", selection_mode="points",
@@ -1280,6 +1532,7 @@ def main() -> None:
         )
 
     with tab_ask:
+        _render_ask_model_controls()
         if not llm_available():
             st.warning(
                 "LiteLLM is not installed or failed to import — AI summaries, "

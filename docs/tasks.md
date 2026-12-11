@@ -143,3 +143,22 @@
 - [x] T106 Feed-to-map sync: a same-origin client-side bridge uses `mouseover` and `IntersectionObserver` to highlight the matching pin with `Plotly.Fx.hover`, without a Streamlit rerun
 - [x] T107 Label synthetic demo records so they are never mistaken for live reporting
 - [x] T108 Sync README, docs and config files with the new behaviour; no Docker or gamification strings left
+
+## Polish pass: header, map controls, geocoding, relevance
+
+- [x] T109 Theme preference is System / Light / Dark; System follows the OS through `st.context.theme.type`, and `.streamlit/config.toml` no longer pins the base
+- [x] T110 Header cleaned: no provider badge, no model dropdown; wordmark, ticker, refresh, theme switch and a settings popover instead
+- [x] T111 Settings popover and an inline provider/model selector in the Ask tab
+- [x] T112 Corpus summary deduplicated - it lives in the sidebar only, with the filters and their actions above it
+- [x] T113 `Refresh data` given enough width that its label is never truncated
+- [x] T114 Gazetteer expanded from 25 to 67 curated places (towns, beaches, landmarks, the twelve talukas, both districts) plus the 362 villages
+- [x] T115 Dateline resolves to its place when the text names no other location
+- [x] T116 New `relevance.py`: off-topic wire copy detected and tagged; `is_local` / `relevance` columns added with a migration; `get_articles(local_only=True)`
+- [x] T117 `tapal relevance` command to inspect the decisions
+- [x] T118 Map label engine: one collision-aware pass, no place labelled twice, no overlapping labels
+- [x] T119 Coincident pins spread apart so none hides another
+- [x] T120 Map controls: zoom in, zoom out, reset and a single pulse toggle, all client-side
+- [x] T121 Ticker edge masking so text is never clipped; the newest story marked once
+- [x] T122 Story headlines are external links opening in a new tab
+- [x] T123 Sidebar reordered: filters and actions first, corpus facts after
+- [x] T124 New tests for relevance, the gazetteer and the label engine

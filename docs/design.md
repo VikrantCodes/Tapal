@@ -66,6 +66,18 @@ prompt", "task:", "let me", "the instructions", …) and rejects output that is 
 multi-line, or JSON-like. It runs at three points: on ingest (`enrich._clean_summary`), on
 display (`hooks.hook_line`), and as a repair pass over stored rows (`store.repair_summaries`).
 
+## Relevance and geocoding
+`relevance.py` decides whether a story is about Goa. A story is local when it names a
+Goa place, carries a Goan marker, or comes from a Goa outlet and names no other
+region; everything else is tagged off-topic. The decision is stored in the article's
+`is_local` and `relevance` columns and `get_articles(local_only=True)` keeps the
+off-topic copy out of the ticker, the map and the local feed.
+
+`places.py` resolves the locality: title, then the snippet body, then the dateline.
+A dateline such as `NT Reporter Panaji` is a statement of where the story happened,
+so it is used when the text names no other place. The gazetteer holds curated towns,
+beaches, landmarks, talukas and districts plus 362 villages.
+
 ## Theme
 `theme.py` holds both palettes as immutable tokens. Dark mode is pitch black (`#000000`
 background, `#0A0A0A` surfaces, `#1A1A1A` borders, `#FFFFFF` text, `#9A9A9A` muted). Light
@@ -84,8 +96,9 @@ a `dashboard_snapshot()` that returns all of them in one call. No LLM is involve
 - One injected CSS block in `app.py` defines the whole design system from the theme
   tokens: typography (Inter + Playfair Display), spacing, cards, chips, panels and the
   header. Everything is class-driven so the app has a single source of style.
-- Header, one row: wordmark, a corpus summary, the Refresh Data button, the Dark/Light
-  toggle, the model picker and a provider status light.
+- Header, one row: wordmark, a live ticker, the Refresh data action, a compact
+  System/Light/Dark switch and a settings popover. Provider, model, endpoint and API
+  key live in the popover and in the Ask tab, not in the header.
 - Headline strip: a thin marquee of the latest headlines under the header. It carries no
   interaction weight - the text is `pointer-events: none`, the animation pauses on hover,
   and the latest story is marked.
@@ -95,6 +108,12 @@ a `dashboard_snapshot()` that returns all of them in one call. No LLM is involve
   geocoded coverage, last update) and the filters. No scores, levels, badges or streaks.
 - Four tabs: Map (map + feed), Briefing (hook-line cards), Pulse (insights), Ask (SQL/RAG).
 - All dynamic strings are HTML-escaped with `html.escape` before injection.
+
+## Map labels
+One engine places every label. District, taluka, town and story-locality labels
+compete for the same space in that order of importance; a label is kept only when its
+text has not been used yet and it stands clear of the labels already placed. Coincident
+pins are spread apart so none hides another.
 
 ## Map sync
 A small script is injected through a same-origin `components.html` iframe, so it can

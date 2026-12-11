@@ -23,6 +23,7 @@ this figure, so the map and the page always agree.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 import plotly.graph_objects as go
@@ -60,7 +61,7 @@ MAP_BOUNDS = {"lon_min": 73.35, "lon_max": 75.05, "lat_min": 14.35, "lat_max": 1
 
 EXTRUSION_SLICES = 9
 EXTRUSION_DROP = 0.0075
-PIN_GLOW = ((2.9, 0.05), (2.15, 0.10), (1.55, 0.18))
+PIN_GLOW = ((2.25, 0.05), (1.72, 0.09), (1.34, 0.16))
 PULSE_FRAMES = 22
 PULSE_INTERVAL_MS = 55
 
@@ -101,6 +102,73 @@ def _nudge(points: list[list[float]], min_dist: float = 0.028) -> list[list[floa
                 nudged[j][1] -= step
                 nudged[j][0] += step * 0.6
     return nudged
+
+
+def _label_key(text: str) -> str:
+    """Normalised label text, so the same place is never labelled twice."""
+    return re.sub(r"[^a-z0-9]", "", str(text).lower())
+
+
+def _place_labels(
+    candidates: list[tuple[float, float, str, int]],
+    min_dist: float = 0.075,
+) -> list[tuple[float, float, str, int]]:
+    """Place map labels without collisions.
+
+    ``candidates`` are ``(x, y, text, priority)`` tuples, lower priority
+    first.  A label is kept only when its text has not been used yet and it
+    stands clear of every label already placed.  The result is deterministic:
+    the same input always produces the same map.
+    """
+    placed: list[tuple[float, float, str, int]] = []
+    used: set[str] = set()
+    for x, y, text, priority in sorted(candidates, key=lambda c: (c[3], -len(c[2]))):
+        key = _label_key(text)
+        if not key or key in used:
+            continue
+        if any(
+            (x - px) ** 2 + (y - py) ** 2 < min_dist ** 2
+            for px, py, _t, _p in placed
+        ):
+            continue
+        placed.append((x, y, text, priority))
+        used.add(key)
+    return placed
+
+
+def _spread_pins(
+    points: list[tuple[float, float]], min_sep: float = 0.026, max_shift: float = 0.030
+) -> list[tuple[float, float]]:
+    """Push coincident pins apart ("spiderfy") so none hides another.
+
+    Colva and Margao sit a few kilometres apart and their markers overlap at
+    the default zoom.  Each close pair is separated symmetrically along the
+    line between them, by at most ``max_shift``.
+    """
+    moved = [list(p) for p in points]
+    for _ in range(3):
+        changed = False
+        for i in range(len(moved)):
+            for j in range(i + 1, len(moved)):
+                dx = moved[j][0] - moved[i][0]
+                dy = moved[j][1] - moved[i][1]
+                distance = math.hypot(dx, dy)
+                if distance >= min_sep:
+                    continue
+                if distance < 1e-9:
+                    # Exactly coincident: separate along a fixed direction.
+                    dx, dy, distance = 0.01, 0.006, math.hypot(0.01, 0.006)
+                shift = (min_sep - distance) / 2
+                ux, uy = dx / distance, dy / distance
+                shift = min(shift, max_shift)
+                moved[i][0] -= ux * shift
+                moved[i][1] -= uy * shift
+                moved[j][0] += ux * shift
+                moved[j][1] += uy * shift
+                changed = True
+        if not changed:
+            break
+    return [(p[0], p[1]) for p in moved]
 
 
 def _scale_rings(
@@ -346,10 +414,20 @@ def goa_map_figure(
     pin_custom: list[list[Any]] = []
     max_count = max(place_counts.values()) if place_counts else 1
 
+    raw_points: list[tuple[float, float]] = []
     for name, count in place_counts.items():
         if count <= 0:
             continue
         x, y = project(place_lon[name], place_lat[name])
+        raw_points.append((x, y))
+    # Neighbouring towns (Colva and Margao, Panaji and Taleigao) sit within
+    # a few kilometres of each other and their markers overlap.  Spread them
+    # apart so every pin stays visible and clickable.
+    spread = _spread_pins(raw_points)
+
+    for (name, count), (x, y) in zip(
+        [(n, c) for n, c in place_counts.items() if c > 0], spread
+    ):
         colour = place_colour.get(name, theme.muted)
         is_selected = name == selected_locality
         size = 11 + 22 * math.sqrt(count / max_count)
@@ -397,85 +475,66 @@ def goa_map_figure(
     ))
 
     # --------------------------------------------------------- 8. labels
-    ordered = sorted(place_counts.items(), key=lambda kv: -kv[1])
-    labelled: list[tuple[str, float, float]] = []
-    for name, count in ordered:
-        if count > 0 and name == selected_locality:
-            labelled.append((name, place_lon[name], place_lat[name]))
-    for name, count in ordered:
-        if len(labelled) > top_labels:
-            break
-        if count <= 0 or name == selected_locality:
-            continue
-        labelled.append((name, place_lon[name], place_lat[name]))
+    # One label engine for every layer, so nothing is drawn twice and
+    # nothing overlaps: districts, talukas, key towns and story localities
+    # compete for the same space, in that order of importance.
+    candidates: list[tuple[float, float, str, int]] = []
+    for i, name in enumerate(district_text):
+        candidates.append((district_x[i], district_y[i], name, 0))
+    for i, name in enumerate(taluka_text):
+        candidates.append((taluka_x[i], taluka_y[i], name, 1))
+    for name, (lat, lon) in KEY_TOWNS.items():
+        x, y = project(lon, lat)
+        candidates.append((x, y, name, 2))
 
-    if labelled:
-        pts, names = [], []
-        for name, lon, lat in labelled:
-            x, y = project(lon, lat)
-            pts.append([x + 0.012, y + 0.010])
-            names.append(name)
-        nudged = _nudge(pts)
+    ordered = sorted(place_counts.items(), key=lambda kv: -kv[1])
+    story_names = {
+        name for name, count in ordered if count > 0
+    }
+    for name in story_names:
+        x, y = project(place_lon[name], place_lat[name])
+        candidates.append((x + 0.010, y + 0.008, name, 3))
+
+    placed = _place_labels(candidates)
+    # The selected place always gets its label, even if it is crowded.
+    if selected_locality and selected_locality in story_names:
+        key = _label_key(selected_locality)
+        if not any(_label_key(t) == key for _x, _y, t, _p in placed):
+            x, y = project(place_lon[selected_locality], place_lat[selected_locality])
+            placed.append((x + 0.010, y + 0.008, selected_locality, 3))
+
+    if placed:
+        # A dark halo under each label keeps it readable over land and sea.
         fig.add_trace(go.Scatter(
-            x=[p[0] + 0.005 for p in nudged],
-            y=[p[1] + 0.005 for p in nudged],
-            mode="text", text=names,
+            x=[x + 0.005 for x, _y, _t, _pr in placed],
+            y=[y + 0.005 for x, _y, _t, _pr in placed],
+            mode="text", text=[t for _x, _y, t, _pr in placed],
             textposition="middle center",
             textfont=dict(color=theme.label_halo, size=11),
             hoverinfo="skip", showlegend=False,
         ))
-        for i, name in enumerate(names):
-            selected = name == selected_locality
+        # One trace per style class, rather than one per label.
+        styles: dict[tuple[str, int], list[tuple[float, float, str]]] = {}
+        for x, y, text, priority in placed:
+            selected = text == selected_locality
+            if selected:
+                style = (theme.pin_select, 12)
+            elif priority == 0:
+                style = (theme.muted, 11)
+            elif priority <= 1:
+                style = (theme.label, 10)
+            else:
+                style = (theme.label_dim, 10)
+            styles.setdefault(style, []).append((x, y, text))
+        for (colour, size), items in styles.items():
             fig.add_trace(go.Scatter(
-                x=[nudged[i][0]], y=[nudged[i][1]],
-                mode="text", text=[name],
+                x=[x for x, _y, _t in items],
+                y=[y for _x, y, _t in items],
+                mode="text", text=[t for _x, _y, t in items],
                 textposition="middle center",
-                textfont=dict(
-                    color=theme.pin_select if selected else theme.label,
-                    size=12 if selected else 11,
-                ),
+                textfont=dict(color=colour, size=size),
                 hoverinfo="skip", showlegend=False,
             ))
-
-    # Taluka names.
-    if taluka_text:
-        fig.add_trace(go.Scatter(
-            x=taluka_x, y=taluka_y,
-            mode="text", text=taluka_text,
-            textposition="middle center",
-            textfont=dict(color=theme.label_dim, size=9),
-            hoverinfo="skip", showlegend=False,
-        ))
-
-    # District names.
-    if district_text:
-        fig.add_trace(go.Scatter(
-            x=district_x, y=district_y,
-            mode="text", text=district_text,
-            textposition="middle center",
-            textfont=dict(color=theme.muted, size=11),
-            hoverinfo="skip", showlegend=False,
-        ))
-
-    # Key towns that carry no story of their own still deserve a label.
-    plotted_towns = {entry[0] for entry in labelled}
-    town_x, town_y, town_text = [], [], []
-    for name, (lat, lon) in KEY_TOWNS.items():
-        if name in plotted_towns:
-            continue
-        x, y = project(lon, lat)
-        town_x.append(x)
-        town_y.append(y)
-        town_text.append(name)
-    if town_text:
-        fig.add_trace(go.Scatter(
-            x=town_x, y=town_y,
-            mode="text", text=town_text,
-            textposition="middle center",
-            textfont=dict(color=theme.label_dim, size=8),
-            hoverinfo="skip", showlegend=False,
-        ))
-
     # The Arabian Sea, named.
     fig.add_trace(go.Scatter(
         x=[view_x0 + 0.04], y=[(view_y0 + view_y1) / 2],
@@ -530,40 +589,13 @@ def goa_map_figure(
         uirevision=f"tapal-{selected_locality or 'state'}-{theme.name}",
     )
 
-    if frames:
-        layout["updatemenus"] = [
-            {
-                "type": "buttons",
-                "direction": "left",
-                "showactive": False,
-                "x": 1.0,
-                "y": 1.04,
-                "xanchor": "right",
-                "yanchor": "top",
-                "buttons": [
-                    {
-                        "label": "❚❚ Pulse",
-                        "method": "animate",
-                        "args": [None, {
-                            "mode": "immediate",
-                            "frame": {"duration": PULSE_INTERVAL_MS, "redraw": False},
-                            "transition": {"duration": 0, "easing": "linear"},
-                            "fromcurrent": True,
-                        }],
-                    },
-                    {
-                        "label": "▶ Pulse",
-                        "method": "animate",
-                        "args": [None, {
-                            "mode": "immediate",
-                            "frame": {"duration": PULSE_INTERVAL_MS, "redraw": False},
-                            "transition": {"duration": 0, "easing": "linear"},
-                            "fromcurrent": True,
-                        }],
-                    },
-                ],
-            }
-        ]
+    # The home range lets the client-side bridge reset the view without a
+    # Streamlit rerun, and the pulse trace index lets it toggle the animation.
+    layout["meta"] = {
+        "home_range": {"x": [view_x0, view_x1], "y": [view_y0, view_y1]},
+        "pulse_trace": len(fig.data),
+        "pulse_interval_ms": PULSE_INTERVAL_MS,
+    }
 
     fig.update_layout(**layout)
     if frames:

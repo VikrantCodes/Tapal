@@ -58,6 +58,15 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR29 Hovering or scrolling a story in the feed highlights the matching pin on the map, without triggering a Streamlit rerun.
 - NFR30 The dashboard must show grounded corpus facts (story count, active sources, places covered, geocoded coverage, last update) and no scores, levels, badges or streaks.
 - NFR31 Synthetic records must be labelled as such wherever they appear, so demo text is never mistaken for live reporting.
+- NFR32 The theme preference is System, Light or Dark. System follows the operating system, read from the browser's colour-scheme through `st.context.theme.type`, so the page and the map match the device without a reload.
+- NFR33 The top bar stays consumer-facing: the wordmark, a ticker, the refresh action, the theme switch and a settings popover. Provider, model, endpoint and API key belong in the settings popover and the Ask tab, never in the header.
+- NFR34 Map labels are placed by one collision-aware engine across districts, talukas, towns and story localities. A place is never labelled twice and no two labels overlap.
+- NFR35 Coincident pins are spread apart so every pin stays visible and clickable.
+- NFR36 Zoom in, zoom out, reset and a single pulse toggle must work without a Streamlit rerun, and reset must return to the full Goa view.
+- NFR37 The corpus summary appears in exactly one place, and the filters and their actions stay above it in the sidebar.
+- NFR38 Every story headline is a link to its source, opened in a new tab.
+- NFR39 A story is local when it names a Goa place, carries a Goan marker, or comes from a Goa outlet and names no other region. Off-topic wire copy is tagged and kept out of the ticker, the map and the local feed.
+- NFR40 Locality resolution must recover stories that name a place only in the dateline, and must cover landmarks and talukas, not just the twelve main towns.
 
 
 ## Out of scope
@@ -87,4 +96,10 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - The map shows Maharashtra, Karnataka, the Arabian Sea, both districts, the twelve talukas and key towns, and the legend sits outside the map area.
 - Hovering a story in the feed highlights the matching pin on the map without a page rerun.
 - The sidebar shows story count, active sources, places covered, geocoded coverage and last update - and no XP, levels, badges or streaks anywhere in the app, the CLI or the docs.
+- The header contains no provider or model dropdown; both are reachable from the settings popover and the Ask tab.
+- The theme switch offers System, Light and Dark, and System follows the operating system.
+- No place is labelled twice on the map, and no two labels overlap.
+- Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
+- Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.
+- Every story headline links to its source and opens in a new tab.
 - The model picker lists the provider's models, switching one takes effect immediately, and the choice survives a restart (`tapal models --set <model>` does the same from the terminal).

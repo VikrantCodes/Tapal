@@ -207,10 +207,12 @@ def match_place_with_dateline(
     Returns (locality, dateline_place, locality_source):
       - locality: the resolved locality name or None
       - dateline_place: the place named in the leading dateline, or None
-      - locality_source: 'title' | 'snippet' | 'none'
+      - locality_source: 'title' | 'snippet' | 'dateline' | 'none'
 
-    Order: title match, then snippet-body match (dateline removed), else
-    Goa-wide.  A dateline alone never sets locality.
+    Order: title match, then snippet-body match (dateline removed), then the
+    dateline place itself.  A dateline is the newsroom's own statement of where
+    the story happened, so when nothing else is named it is the best locality
+    available - it just must never override an explicit place in the text.
     """
     if places is None:
         places = load_places()
@@ -223,6 +225,8 @@ def match_place_with_dateline(
     name = _match_in_text(snippet_body, places)
     if name:
         return name, dateline_place, "snippet"
+    if dateline_place:
+        return dateline_place, dateline_place, "dateline"
     return None, dateline_place, "none"
 
 

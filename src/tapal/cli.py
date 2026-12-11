@@ -612,6 +612,38 @@ def reset(yes: bool = False):
 
 
 @app.command()
+def relevance(
+    show_all: bool = typer.Option(
+        False, "--all", help="Include the stories that were classified as local."
+    ),
+    db_path: str = typer.Option("", "--db", help="Database to inspect."),
+):
+    """Show how each stored article was classified: Goa story or wire copy."""
+    from tapal.store import get_articles
+
+    df = get_articles(db_path=db_path or None)
+    if df.empty:
+        typer.echo("No articles stored.")
+        return
+    off = df[df["is_local"] != 1]
+    local = df[df["is_local"] == 1]
+    typer.echo(
+        f"{len(df)} articles: {len(local)} Goa stories, {len(off)} off-topic"
+    )
+    typer.echo("")
+    if not off.empty:
+        typer.echo("off-topic (kept out of the ticker, the map and the local feed):")
+        for _, row in off.iterrows():
+            typer.echo(f"  [{row['relevance']}] {row['title'][:70]}")
+    if show_all and not local.empty:
+        typer.echo("")
+        typer.echo("local stories:")
+        for _, row in local.iterrows():
+            where = row["locality"] or "Goa-wide"
+            typer.echo(f"  {where:16s} {row['title'][:60]}")
+
+
+@app.command()
 def doctor():
     """Print database and index health summary."""
     from tapal import index as tapal_index

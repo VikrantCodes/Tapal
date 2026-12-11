@@ -116,22 +116,26 @@ The interface is a map-first news desk, in one of two strict themes:
 - **Light** — pure white (`#FFFFFF`) background, `#F7F7F7` panels, `#E2E2E2` borders,
   `#000000` text, `#525252` muted.
 
-The **Dark / Light** toggle in the header restyles the page *and* the map at once, and
-the choice is remembered.
+The header carries a compact **System / Light / Dark** switch. *System* follows the
+operating system, so the page and the map match the device. The choice is remembered.
 
-The header is a single row: wordmark, a corpus summary, **Refresh Data**, the theme
-toggle, the **model picker** and a provider status light. Under it runs a thin
-headline strip with the latest stories, the newest one marked. The sidebar holds the
-filters and grounded corpus facts — story count, active sources, places covered,
-geocoded coverage and last update. The canvas is the map with the story feed beside it.
+The header is one clean row: wordmark, a live ticker, **Refresh data**, the theme
+switch and a **⚙️ settings** popover. The provider, model, endpoint and API key live
+there and in the **Ask** tab — not in the top bar, which stays consumer-facing. Under
+the header runs a thin headline strip with the latest stories, the newest one marked.
+The sidebar puts the filters and the Reset / Scrape actions first, then the grounded
+corpus facts: story count, active sources, places covered, geocoded coverage and last
+update.
 
 Four tabs:
 
 - **Map** — Goa in its geographic context: Maharashtra and Karnataka as muted
   neighbouring land, the Arabian Sea to the west, both districts, all twelve talukas and
   key towns. Glowing pins carry rich hover cards (place, taluka, district, story count,
-  top headline). Click a pin to dispatch its stories; the map zooms in and the pin starts
-  a pulse animation.
+  top headline). Click a pin to dispatch its stories. Above the map sit **Zoom in**,
+  **Zoom out**, **Reset map** and a single **Pulse** toggle; all four run in the
+  browser, so the map never reloads the page. Labels are placed by one collision-aware
+  engine, so no place is labelled twice and no two labels overlap.
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
 - **Ask** — routed questions answered with SQL (with the generated query shown) and/or
@@ -140,11 +144,11 @@ Four tabs:
 **Hover or scroll the feed** and the matching pin lights up on the map. That runs
 entirely in the browser, so it never interrupts with a page reload.
 
-### Choosing the model
+### Choosing the provider and model
 
-The **model picker** in the top bar lists every model the active provider serves and
-switches the app to it on the spot. The choice is saved, so the dashboard and the CLI
-always use the same model:
+The **⚙️ settings** popover in the header, and a compact selector in the **Ask** tab,
+list every model the active provider serves. The choice is saved, so the dashboard and
+the CLI always use the same model:
 
 ```bash
 tapal models                      # list the provider's models and the active one
@@ -287,7 +291,36 @@ external map service:
 
 The sea is the map's background; the neighbouring states are drawn as muted context so
 the coastline reads properly. The category legend is rendered **outside** the map, so it
-can never cover the water.
+can never cover the water. One label engine places every district, taluka, town and
+story locality, so no place is labelled twice and no two labels overlap; coincident
+pins are spread apart so none hides another.
+
+## Finding Goa in a story
+
+Two things decide whether a story belongs on the map.
+
+**Geocoding.** `data/places.json` holds 67 curated places - towns, beaches, talukas,
+the two districts and landmarks such as Mandovi Bridge, Fatorda, Mollem, Sancoale,
+Santa Cruz, Aldona and Surla - and `data/places_villages.json` adds 362 villages. A
+dateline such as `NT Reporter Panaji` resolves to its place when the text names no
+other location, because the newsroom's dateline is a statement of where the story
+happened.
+
+**Relevance.** Goan portals republish national and international wire copy. `tapal
+relevance` separates it: a story is local when it names a Goa place, carries a Goan
+marker, or comes from a Goa outlet and names no other region. Everything else is
+tagged off-topic and kept out of the ticker, the map and the local feed.
+
+Measured on the live corpus (60 articles):
+
+| | before | after |
+|---|---|---|
+| Stories pinned to a locality | 15 (25%) | **30 (50%)** |
+| Off-topic wire stories separated | 0 | **11** |
+| Local stories | 60 | **49** |
+
+Run `tapal backfill --all` to re-resolve the locality and relevance of every stored
+article.
 
 ## Bring your own model
 

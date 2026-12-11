@@ -17,6 +17,7 @@ from difflib import SequenceMatcher
 from tapal.classify_rules import classify
 from tapal.config import db_path as config_db_path
 from tapal.places import load_places, match_place, match_place_with_dateline, place_by_name
+from tapal.relevance import is_local_story
 
 TITLE_NEAR_DUP_RATIO = 0.92
 
@@ -40,7 +41,9 @@ CREATE TABLE IF NOT EXISTS articles (
     tag_source TEXT,
     summary_source TEXT,
     dateline_place TEXT,
-    locality_source TEXT
+    locality_source TEXT,
+    is_local INTEGER DEFAULT 1,
+    relevance TEXT
 );
 """
 
@@ -55,6 +58,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE articles ADD COLUMN dateline_place TEXT")
     if "locality_source" not in cols:
         conn.execute("ALTER TABLE articles ADD COLUMN locality_source TEXT")
+    if "is_local" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN is_local INTEGER DEFAULT 1")
+    if "relevance" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN relevance TEXT")
     conn.commit()
 
 
@@ -163,6 +170,10 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
                 }
             else:
                 location = {"locality": "Goa-wide", "taluka": None, "district": None, "lat": None, "lon": None}
+            is_local, relevance = is_local_story(
+                title, row.get("snippet") or "", matched_place=place_name,
+                source=row.get("source"),
+            )
             new_rows.append(
                 {
                     "title": title,
@@ -179,6 +190,8 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
                     "summary_source": "none",
                     "dateline_place": dateline_place,
                     "locality_source": locality_source,
+                    "is_local": 1 if is_local else 0,
+                    "relevance": relevance,
                 }
             )
         if not new_rows:
@@ -186,8 +199,8 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
         conn.executemany(
             """
             INSERT INTO articles
-            (title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, fetched_at)
-            VALUES (:title, :source, :published, :snippet, :link, :category, :locality, :taluka, :district, :lat, :lon, :sentiment, :summary, :fetched_at)
+            (title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, fetched_at, is_local, relevance)
+            VALUES (:title, :source, :published, :snippet, :link, :category, :locality, :taluka, :district, :lat, :lon, :sentiment, :summary, :fetched_at, :is_local, :relevance)
             """,
             new_rows,
         )
@@ -215,6 +228,7 @@ def filter_sql(
     sentiment: list[int] | None = None,
     time_range: str | None = None,
     search: str | None = None,
+    local_only: bool = False,
 ) -> tuple[str, list[Any]]:
     """Build a parameterised SELECT WHERE clause + params. All filters parameterised."""
     clauses: list[str] = []
@@ -246,6 +260,8 @@ def filter_sql(
         clauses.append("(title LIKE ? OR snippet LIKE ?)")
         like = f"%{search}%"
         params.extend([like, like])
+    if local_only:
+        clauses.append("COALESCE(is_local, 1) = 1")
 
     where = " AND ".join(clauses)
     if where:
@@ -263,9 +279,17 @@ def get_articles(
     search: str | None = None,
     order_by: str = "published DESC",
     db_path: str | None = None,
+    local_only: bool = False,
 ) -> pd.DataFrame:
-    where, params = filter_sql(category, district, taluka, locality, sentiment, time_range, search)
-    sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, tag_source, summary_source, dateline_place, locality_source FROM articles {where} ORDER BY {order_by}"
+    where, params = filter_sql(
+        category, district, taluka, locality, sentiment, time_range, search, local_only
+    )
+    sql = (
+        "SELECT id, title, source, published, snippet, link, category, locality, "
+        "taluka, district, lat, lon, sentiment, summary, tag_source, summary_source, "
+        f"dateline_place, locality_source, is_local, relevance FROM articles {where} "
+        f"ORDER BY {order_by}"
+    )
     conn = connect(db_path)
     try:
         df = pd.read_sql_query(sql, conn, params=params)
@@ -349,13 +373,13 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
     conn = connect(db_path)
     try:
         if all_rows:
-            rows = conn.execute("SELECT id, title, snippet, category, locality FROM articles").fetchall()
+            rows = conn.execute("SELECT id, title, snippet, category, locality, source FROM articles").fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, title, snippet, category, locality FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = '' OR tag_source IS NULL OR locality_source IS NULL"
+                "SELECT id, title, snippet, category, locality, source FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = '' OR tag_source IS NULL OR locality_source IS NULL"
             ).fetchall()
         updated = 0
-        for rid, title, snippet, category, locality in rows:
+        for rid, title, snippet, category, locality, source in rows:
             updates: list[str] = []
             params: list[Any] = []
             cleaned = clean_snippet(snippet)
@@ -371,6 +395,13 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
             params.append(dateline_place)
             updates.append("locality_source = ?")
             params.append(locality_source)
+            is_local, relevance = is_local_story(
+                title, snippet, places, matched_place=place_name, source=source
+            )
+            updates.append("is_local = ?")
+            params.append(1 if is_local else 0)
+            updates.append("relevance = ?")
+            params.append(relevance)
             cat = classify(title, snippet)
             if all_rows or (not category or category == ""):
                 if cat != "other":

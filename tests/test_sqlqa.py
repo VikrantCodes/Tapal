@@ -104,5 +104,6 @@ def test_taluka_filter():
 
 def test_extract_place():
     assert extract_place("latest articles for panaji") == ("Panaji", None)
-    assert extract_place("crime news in Bardez") == (None, "Bardez")
+    # Bardez is a taluka and is in the gazetteer, so it resolves to both.
+    assert extract_place("crime news in Bardez") == ("Bardez", "Bardez")
     assert extract_place("goa news today") == (None, None)

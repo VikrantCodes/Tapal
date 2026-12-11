@@ -229,7 +229,12 @@ def test_map_pulse_frames_only_when_selected():
     with_sel = goa_map_figure(*args, None, "Panaji")
     assert len(without.frames) == 0
     assert len(with_sel.frames) > 0
-    assert len(with_sel.layout.updatemenus) == 1
+    # The pulse is driven by a single client-side toggle, so the figure
+    # carries no duplicate Plotly buttons - only the metadata the bridge
+    # needs to drive it.
+    assert not with_sel.layout.updatemenus
+    assert with_sel.layout.meta["pulse_trace"] == len(with_sel.data)
+    assert with_sel.layout.meta["home_range"]["x"]
 
 
 # --------------------------------------------------------- no deprecated API

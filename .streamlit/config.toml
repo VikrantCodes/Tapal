@@ -1,5 +1,8 @@
 [theme]
-base = "light"
+# The base is deliberately not pinned: the dashboard paints both palettes
+# itself, and leaving "base" unset lets Streamlit report the browser's
+# colour-scheme preference through st.context.theme.type, which is what the
+# "System" theme option follows.
 primaryColor = "#ef4444"
 backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f5f1e6"
