@@ -8,6 +8,12 @@ A map-first local news tool for Goa. See a self-drawn Goa map (Plotly, no map ti
 
 ![All categories: coloured pins on the real Goa boundary](docs/map_all.png)
 
+![Map tab: state outline, taluka polygons, locality pins](docs/ui_state.png)
+
+![Taluka zoom: village polygons of the selected taluka](docs/ui_taluka.png)
+
+![Village zoom: highlighted village polygon](docs/ui_village.png)
+
 ## Setup
 
 ```bash
@@ -66,12 +72,12 @@ tapal enrich          # tag new articles via constrained LLM classification (loc
 tapal enrich --retry-rules --force  # re-tag all rows
 tapal backfill        # keyword location/category for stored articles
 tapal index           # rebuild Chroma collection from SQLite (cosine space)
-tapal calibrate-rag   # measure expected/wrong hit distances, write RAG_MAX_DISTANCE to config
+tapal calibrate-rag   # probe RAG distances, suggest RAG_STRICT, write to config
 tapal export-gold --n 120   # stratified sample to .cache/gold.csv for manual labeling
 tapal eval-tagger --gold .cache/gold.csv   # per-method accuracy + precision/recall
 tapal debug-tag --n 10  # print prompt, raw output, parsed label per article
 tapal ask "Which taluka had the most crime news this week?"
-tapal brief --lang en # grouped by category, with links (--lang en|hi|mr)
+tapal brief --lang en # grouped by category, with links (English only)
 tapal search "<text>" --debug   # raw distances, threshold, embedder, metric
 tapal check-models    # verify Ollama reachability and model tag
 tapal demo            # demo mode with synthetic data
@@ -113,16 +119,20 @@ max 16 tokens. The parser accepts only an exact allowed category word (≤5 word
 and multi-label output); anything else falls back to keyword rules, so no article is ever left
 untagged. `tapal enrich --retry-rules --force` re-tags rule-labelled rows; `tapal debug-tag --n 10`
 prints the exact prompt, raw model output and parsed label so you can verify the valid-label rate
-yourself. With the default `lfm3:1.7b` the valid-label rate is low and Tapal automatically runs
-in rules-first mode for tagging.
+yourself. With the default `lfm3:1.7b` the valid-label rate is 0% on this hardware, so Tapal runs
+in rules-first mode for tagging (all articles tagged by keyword rules).
 
 Run `tapal export-gold --n 120` then `tapal eval-tagger --gold .cache/gold.csv` for per-method
-accuracy and per-class precision/recall (rules vs LLM vs an optional second model) against manually
-labelled gold rows — rules are never used as ground truth.
+accuracy and per-class precision/recall (rules vs LLM vs an optional second model) against
+assistant-drafted gold rows — rules are never used as ground truth. The gold set is
+assistant-drafted from title/snippet (rule-based judgment as a starting point) and spot-checked,
+not independently human-labelled; see `.cache/gold.csv` (gitignored).
 
 `tapal calibrate-rag` measures expected-hit vs best-wrong-hit distances over demo probes
-(`data/rag_probes.json`) and writes the calibrated threshold to config as `RAG_MAX_DISTANCE`.
-The Chroma collection uses cosine space (`{"hnsw:space": "cosine"}`).
+(`data/rag_probes.json`) and suggests `RAG_STRICT`. Both thresholds live in config.py:
+`RAG_STRICT` (0.45) and `RAG_LOOSE` (0.70). A hit is accepted if cosine distance ≤ `RAG_STRICT`,
+or distance ≤ `RAG_LOOSE` AND at least one query content word appears as a whole word in the
+hit's title/snippet. The Chroma collection uses cosine space (`{"hnsw:space": "cosine"}`).
 
 **Honest caveat:** small local models (e.g. LFM 1.7B) produce weaker JSON, SQL and classification
 than large models. Tapal is defensive: constrained decoding + rule fallback for tags, SQL templates
@@ -136,10 +146,11 @@ primary Ask path for obvious questions. SQL generation never mutates data (read-
   is not also run (no duplicate rows).
 - Otherwise the LLM generates SQL with schema + allowed values + few-shot examples and one repair
   retry; guard failures print the generated SQL and the reason.
-- RAG searches Chroma (cosine) with `RAG_MAX_DISTANCE`; hits above threshold are dropped. If the
-  vector collection is empty, unreachable, or returns nothing above threshold, a whole-word keyword
-  fallback on title+snippet runs and hits are labelled `vector`/`keyword`. When nothing matches:
-  "no relevant articles".
+- RAG searches Chroma (cosine) with `RAG_STRICT`/`RAG_LOOSE`; hits above both thresholds are
+  dropped unless a query content word matches whole-word in title/snippet (hybrid vector +
+  keyword). If the vector collection is empty, unreachable, or returns nothing above threshold,
+  a whole-word keyword fallback on title+snippet runs and hits are labelled `vector`/`keyword`.
+  When nothing matches: "no relevant articles".
 
 ## Example Q&A
 
