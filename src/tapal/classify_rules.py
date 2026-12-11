@@ -16,6 +16,28 @@ RULES: list[tuple[str, list[str]]] = [
 
 DEFAULT = "other"
 
+SENTIMENT_NEG = [
+    "died", "death", "kill", "murder", "fatal", "crash", "collision", "drown",
+    "accident", "clash", "raid", "theft", "arrest", "stalking", "protest",
+    "ban", "collapse", "fire", "flood", "injured", "killed",
+]
+SENTIMENT_POS = [
+    "launch", "opens", "welcome", "inaugurat", "scheme", "subsidy",
+    "festival", "fair", "award", "win", "approved", "grant",
+]
+
+
+def sentiment(title: str = "", snippet: str = "") -> int:
+    """Rule-based sentiment: -1 negative, 0 neutral, 1 positive."""
+    text = f"{title or ''} {snippet or ''}".lower()
+    neg = any(w in text for w in SENTIMENT_NEG)
+    pos = any(w in text for w in SENTIMENT_POS)
+    if neg and not pos:
+        return -1
+    if pos and not neg:
+        return 1
+    return 0
+
 
 def classify(title: str = "", snippet: str = "") -> str:
     """Return the best-matching category for title+snippet, or 'other'.
