@@ -90,3 +90,17 @@ def test_enrich_case_insensitive_label(monkeypatch):
 
 def test_enrich_empty():
     assert enrich.enrich_rows([]) == []
+
+
+def test_enrich_llm_rows_not_zero_when_fake_llm_valid(monkeypatch):
+    monkeypatch.setattr(
+        enrich,
+        "chat_completion",
+        FakeLLM(["crime", "accident"]),
+    )
+    out = enrich.enrich_rows([
+        _article(1, "Man arrested in Panaji", "Police arrested a man.", "Herald Goa", "Panaji"),
+        _article(2, "Fire in Margao", "A building caught fire.", "TOI Goa", "Margao"),
+    ])
+    llm_rows = [o for o in out if o["tag_source"] == "llm"]
+    assert len(llm_rows) == 2, f"expected 2 llm rows, got {len(llm_rows)}: {out}"

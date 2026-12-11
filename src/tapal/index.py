@@ -115,11 +115,11 @@ def _whole_word_count(text: str, words: list[str]) -> int:
     return sum(1 for w in words if f" {w} " in padded)
 
 
-def _keyword_fallback(query: str, top_k: int) -> list[dict]:
-    """SQLite whole-word search over title+snippet when Chroma is empty/failed.
+def _keyword_fallback(query: str, top_k: int, db_path: str | None = None) -> list[dict]:
+    """SQLite whole-word search over title+snippet with content words only.
 
     Drops generic words, requires at least one content-word match, ranks by
-    number of matches. Never raises.
+    number of matches. Labels each hit with source="keyword". Never raises.
     """
     from tapal.sqlqa import run_sql
 
@@ -128,7 +128,8 @@ def _keyword_fallback(query: str, top_k: int) -> list[dict]:
         return []
     try:
         columns, rows = run_sql(
-            "SELECT id, title, snippet, source, link, locality, published FROM articles"
+            "SELECT id, title, snippet, source, link, locality, published FROM articles",
+            db_path=db_path,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Keyword fallback failed: %s", exc)
@@ -153,7 +154,7 @@ def _keyword_fallback(query: str, top_k: int) -> list[dict]:
                             "published": row[6] or "",
                         },
                         "distance": None,
-                        "_fallback": True,
+                        "source": "keyword",
                     },
                 )
             )
@@ -161,12 +162,12 @@ def _keyword_fallback(query: str, top_k: int) -> list[dict]:
     return [item for _count, _id, item in scored[:top_k]]
 
 
-def search(query: str, top_k: int = 5) -> list[dict]:
-    """Semantic search with distance threshold.
+def search(query: str, top_k: int = 5, db_path: str | None = None) -> list[dict]:
+    """Semantic search with distance threshold, then hybrid keyword fallback.
 
-    Keyword fallback is used ONLY on a Chroma exception or count == 0. If the
-    distance filter removes everything, returns an empty list (caller reports
-    "no relevant articles", not a fallback).
+    Vector hits above RAG_MAX_DISTANCE are dropped. If zero vector hits remain,
+    a keyword search (content words only) is tried; each hit is labelled with
+    its source ("vector" or "keyword"). Never raises.
     """
     top_k = max(1, min(top_k, 20))
     try:
@@ -174,10 +175,10 @@ def search(query: str, top_k: int = 5) -> list[dict]:
         count = col.count()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Chroma collection unreadable: %s", exc)
-        return _keyword_fallback(query, top_k)
+        return _keyword_fallback(query, top_k, db_path)
 
     if count == 0:
-        return _keyword_fallback(query, top_k)
+        return _keyword_fallback(query, top_k, db_path)
 
     embeddings = _embed([query]) if EMBED_PROVIDER == "ollama" else None
     try:
@@ -187,7 +188,7 @@ def search(query: str, top_k: int = 5) -> list[dict]:
             res = col.query(query_texts=[query], n_results=top_k)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Chroma query failed: %s", exc)
-        return _keyword_fallback(query, top_k)
+        return _keyword_fallback(query, top_k, db_path)
 
     out: list[dict] = []
     ids = res.get("ids", [[]])[0]
@@ -203,8 +204,70 @@ def search(query: str, top_k: int = 5) -> list[dict]:
             "document": docs[i],
             "metadata": metas[i],
             "distance": dist,
+            "source": "vector",
         })
-    return out
+    if out:
+        return out
+    # Hybrid fallback: no vector hits passed the threshold -> keyword search.
+    return _keyword_fallback(query, top_k, db_path)
+
+
+def search_debug(query: str, top_k: int = 5) -> dict:
+    """Debug search: return top 5 hits with RAW distances (even above threshold),
+    plus the threshold and embedder name. Used to calibrate RAG_MAX_DISTANCE.
+
+    Chroma's default embedding space is L2 distance on normalized vectors
+    (range 0..2).  A distance of ~0.7 corresponds to cosine similarity of
+    roughly 0.75.  Calibrate RAG_MAX_DISTANCE by inspecting the distances
+    printed here: lower = stricter, higher = looser.
+    """
+    top_k = max(1, min(top_k, 20))
+    embedder = "ollama/nomic-embed-text" if EMBED_PROVIDER == "ollama" else "chromadb/default"
+    result: dict = {
+        "query": query,
+        "top_k": top_k,
+        "threshold": RAG_MAX_DISTANCE,
+        "embedder": embedder,
+        "hits": [],
+    }
+    try:
+        col = get_collection()
+        count = col.count()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Chroma collection unreadable: %s", exc)
+        result["error"] = str(exc)
+        return result
+
+    if count == 0:
+        result["count"] = 0
+        return result
+    result["count"] = count
+
+    embeddings = _embed([query]) if EMBED_PROVIDER == "ollama" else None
+    try:
+        if embeddings:
+            res = col.query(query_embeddings=embeddings, n_results=top_k)
+        else:
+            res = col.query(query_texts=[query], n_results=top_k)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Chroma query failed: %s", exc)
+        result["error"] = str(exc)
+        return result
+
+    ids = res.get("ids", [[]])[0]
+    docs = res.get("documents", [[]])[0]
+    metas = res.get("metadatas", [[]])[0]
+    dists = res.get("distances", [[]])[0]
+    for i in range(len(ids)):
+        dist = dists[i]
+        result["hits"].append({
+            "id": ids[i],
+            "document": docs[i],
+            "metadata": metas[i],
+            "distance": dist,
+            "above_threshold": dist is not None and dist > RAG_MAX_DISTANCE,
+        })
+    return result
 
 
 def rebuild(db_path: str | None = None) -> int:

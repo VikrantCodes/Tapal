@@ -14,7 +14,7 @@ from difflib import SequenceMatcher
 
 from tapal.classify_rules import classify
 from tapal.config import db_path as config_db_path
-from tapal.places import load_places, match_place, place_by_name
+from tapal.places import load_places, match_place, match_place_with_dateline, place_by_name
 
 TITLE_NEAR_DUP_RATIO = 0.92
 
@@ -36,10 +36,11 @@ CREATE TABLE IF NOT EXISTS articles (
     summary TEXT,
     fetched_at TEXT NOT NULL,
     tag_source TEXT,
-    summary_source TEXT
+    summary_source TEXT,
+    dateline_place TEXT,
+    locality_source TEXT
 );
 """
-
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Add provenance columns to pre-existing databases (safe, idempotent)."""
@@ -48,6 +49,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE articles ADD COLUMN tag_source TEXT")
     if "summary_source" not in cols:
         conn.execute("ALTER TABLE articles ADD COLUMN summary_source TEXT")
+    if "dateline_place" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN dateline_place TEXT")
+    if "locality_source" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN locality_source TEXT")
     conn.commit()
 
 
@@ -116,7 +121,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
     if not articles:
         return 0
     df = pd.DataFrame(articles)
-    for col in ("title", "source", "link", "snippet", "published", "category", "locality", "taluka", "district", "summary"):
+    for col in ("title", "source", "link", "snippet", "published", "category", "locality", "taluka", "district", "summary", "dateline_place", "locality_source"):
         if col not in df.columns:
             df[col] = None
     df["title"] = df["title"].astype(str).str.strip()
@@ -142,7 +147,9 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
             seen_links.add(link)
             seen_titles.append(title)
             category = row.get("category") or classify(title, row.get("snippet") or "")
-            place_name = match_place(title, row.get("snippet") or "")
+            place_name, dateline_place, locality_source = match_place_with_dateline(
+                title, row.get("snippet") or ""
+            )
             if place_name:
                 p = place_by_name(place_name)
                 location = {
@@ -168,6 +175,8 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
                     "fetched_at": now,
                     "tag_source": "rules",
                     "summary_source": "none",
+                    "dateline_place": dateline_place,
+                    "locality_source": locality_source,
                 }
             )
         if not new_rows:
@@ -254,7 +263,7 @@ def get_articles(
     db_path: str | None = None,
 ) -> pd.DataFrame:
     where, params = filter_sql(category, district, taluka, locality, sentiment, time_range, search)
-    sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, tag_source, summary_source FROM articles {where} ORDER BY {order_by}"
+    sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, tag_source, summary_source, dateline_place, locality_source FROM articles {where} ORDER BY {order_by}"
     conn = connect(db_path)
     try:
         df = pd.read_sql_query(sql, conn, params=params)
@@ -298,7 +307,7 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
     """
     db_path = db_path or config_db_path()
     from tapal.classify_rules import classify
-    from tapal.places import load_places, match_place, place_by_name
+    from tapal.places import load_places, match_place_with_dateline, place_by_name
 
     places = load_places()
     conn = connect(db_path)
@@ -307,7 +316,7 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
             rows = conn.execute("SELECT id, title, snippet, category, locality FROM articles").fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, title, snippet, category, locality FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = '' OR tag_source IS NULL"
+                "SELECT id, title, snippet, category, locality FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = '' OR tag_source IS NULL OR locality_source IS NULL"
             ).fetchall()
         updated = 0
         for rid, title, snippet, category, locality in rows:
@@ -317,11 +326,15 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
             if cleaned is not None and cleaned != (snippet or ""):
                 updates.append("snippet = ?")
                 params.append(cleaned)
-            place_name = match_place(title, snippet)
+            place_name, dateline_place, locality_source = match_place_with_dateline(title, snippet)
             if place_name and (all_rows or not locality or locality == "Goa-wide"):
                 p = place_by_name(place_name, places)
                 updates.extend(["locality = ?", "taluka = ?", "district = ?", "lat = ?", "lon = ?"])
                 params.extend([p["name"], p["taluka"], p["district"], p["lat"], p["lon"]])
+            updates.append("dateline_place = ?")
+            params.append(dateline_place)
+            updates.append("locality_source = ?")
+            params.append(locality_source)
             cat = classify(title, snippet)
             if all_rows or (not category or category == ""):
                 if cat != "other":

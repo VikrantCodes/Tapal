@@ -51,6 +51,49 @@ def backfill(
 
 
 @app.command()
+def search(
+    text: str,
+    debug: bool = typer.Option(False, "--debug", help="Show raw distances, threshold, and embedder name for calibration."),
+):
+    """Semantic search over article titles and snippets (vector + keyword fallback)."""
+    from tapal import index as tapal_index
+    if debug:
+        res = tapal_index.search_debug(text)
+        typer.echo(f"query: {res['query']}")
+        typer.echo(f"embedder: {res['embedder']}")
+        typer.echo(f"threshold (RAG_MAX_DISTANCE): {res['threshold']}")
+        if "error" in res:
+            typer.echo(f"error: {res['error']}")
+            return
+        typer.echo(f"collection count: {res.get('count', '?')}")
+        typer.echo(f"top {res['top_k']} hits (raw distances):")
+        for h in res["hits"]:
+            m = h["metadata"]
+            dist = h["distance"]
+            dist_str = f"{dist:.4f}" if dist is not None else "N/A"
+            flag = " ABOVE_THRESHOLD" if h.get("above_threshold") else ""
+            typer.echo(
+                f"  {dist_str}{flag} | {m.get('title') or ''} | "
+                f"{m.get('locality') or 'Goa-wide'} | {m.get('source') or ''}"
+            )
+        return
+    results = tapal_index.search(text)
+    if not results:
+        typer.echo("no relevant articles")
+        return
+    for res in results[:5]:
+        m = res["metadata"]
+        dist = res.get("distance")
+        dist_str = f"{dist:.4f}" if dist is not None else "N/A"
+        src = res.get("source", "vector")
+        typer.echo(
+            f"[{src}] {dist_str} | {m.get('title') or ''} | "
+            f"{m.get('locality') or 'Goa-wide'} | {m.get('source') or ''} | "
+            f"{m.get('link') or ''}"
+        )
+
+
+@app.command()
 def enrich(retry_rules: bool = False):
     """Tag stored articles via single-label LLM classification (ENRICH_MODEL only)."""
     n = run_enrich(retry_rules=retry_rules)
@@ -60,8 +103,17 @@ def enrich(retry_rules: bool = False):
 @app.command()
 def eval_tagger():
     """Compare the LLM single-label classifier vs keyword rules on the DB."""
-    from tapal.enrich import eval_tagger as _eval
-    typer.echo(_eval())
+    from tapal.enrich import eval_tagger as _eval, _raise_if_no_valid_llm
+    report = _eval()
+    typer.echo(report)
+    _raise_if_no_valid_llm(report)
+
+
+@app.command()
+def debug_tag(n: int = typer.Option(10, "--n", help="Number of articles to debug.")):
+    """Debug the LLM tagger: print prompts, raw outputs, and parsed labels."""
+    from tapal.enrich import debug_tag as _debug
+    typer.echo(_debug(n=n))
 
 
 @app.command()
@@ -239,6 +291,16 @@ def doctor():
     if total:
         for src, n in df["summary_source"].fillna("none").value_counts().items():
             summary_counts[str(src)] = int(n)
+    loc_src_counts = {}
+    if total:
+        for src, n in df["locality_source"].fillna("none").value_counts().items():
+            loc_src_counts[str(src)] = int(n)
+    dateline_counts = {}
+    if total:
+        dn = df["dateline_place"].dropna()
+        if len(dn):
+            for src, n in dn.value_counts().items():
+                dateline_counts[str(src)] = int(n)
     fixture_like = bool(df["title"].astype(str).str.contains("New farmer scheme", case=False, na=False).any())
     try:
         col = tapal_index.get_collection()
@@ -252,6 +314,8 @@ def doctor():
     typer.echo(f"with summary: {with_sum}")
     typer.echo(f"tag_source: {tag_counts or 'none'}")
     typer.echo(f"summary_source: {summary_counts or 'none'}")
+    typer.echo(f"locality_source: {loc_src_counts or 'none'}")
+    typer.echo(f"dateline_place: {dateline_counts or 'none'}")
     typer.echo(f"Chroma: {chroma_dir()}")
     typer.echo(f"chroma count: {chroma_count}")
     typer.echo(f"fixture-like row present: {fixture_like}")

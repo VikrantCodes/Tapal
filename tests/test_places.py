@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from tapal.places import load_places, match_place, place_by_name, reset_places_cache
+from tapal.places import (
+    extract_dateline,
+    load_places,
+    match_place,
+    match_place_with_dateline,
+    place_by_name,
+    reset_places_cache,
+    strip_dateline,
+)
 
 
 def test_match_place_by_name_and_alias():
@@ -19,6 +27,47 @@ def test_match_place_none():
     assert match_place("", "", places) is None
     # snippet-only match when title is empty
     assert match_place("", "News from Panaji today", places) == "Panaji"
+
+
+def test_extract_dateline():
+    assert extract_dateline("NT Reporter Panaji: The rights panel acted.") == "Panaji"
+    assert extract_dateline("Margao — The fair opened today.") == "Margao"
+    assert extract_dateline("Reporter Vasco: crime rising.") == "Vasco"
+    assert extract_dateline("Our Bureau Ponda: new scheme launched.") == "Ponda"
+    assert extract_dateline("No dateline here, just news.") is None
+    assert extract_dateline("") is None
+
+
+def test_strip_dateline():
+    assert strip_dateline("NT Reporter Panaji: The rights panel acted.") == "The rights panel acted."
+    assert strip_dateline("Margao — The fair opened today.") == "The fair opened today."
+    assert strip_dateline("No dateline here.") == "No dateline here."
+
+
+def test_match_place_with_dateline_stays_goa_wide():
+    """Title has no place, snippet body has no place -> Goa-wide, dateline recorded."""
+    places = load_places()
+    locality, dateline, source = match_place_with_dateline(
+        "Rights panel asks Finance Secy to act against arbitrary pension recoveries",
+        "NT Reporter Panaji: The rights panel has asked the Finance Secretary to act.",
+        places,
+    )
+    assert locality is None
+    assert dateline == "Panaji"
+    assert source == "none"
+
+
+def test_match_place_with_dateline_title_wins():
+    """Title names a place -> title locality, dateline recorded separately."""
+    places = load_places()
+    locality, dateline, source = match_place_with_dateline(
+        "Panaji water supply plan",
+        "NT Reporter Margao: The plan was announced.",
+        places,
+    )
+    assert locality == "Panaji"
+    assert dateline == "Margao"
+    assert source == "title"
 
 
 def test_place_by_name():

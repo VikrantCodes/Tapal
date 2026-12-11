@@ -9,15 +9,23 @@ local model cannot produce a usable label.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from tapal.classify_rules import classify, sentiment
-from tapal.config import BATCH_SIZE, CATEGORIES
+from tapal.config import BATCH_SIZE, CATEGORIES, ENRICH_MODEL, LLM_TIMEOUT, OLLAMA_API_BASE
 from tapal.index import add_articles as index_add
 from tapal.llm import chat_completion
 from tapal.store import connect, get_articles
 
+import litellm
+import requests
+
 logger = logging.getLogger("tapal.enrich")
+
+litellm.drop_params = True
+
+THINK_RE = re.compile(r"```.*?```", re.S)
 
 CLASSIFY_EXAMPLES = [
     ("Panaji water supply plan", "Panaji plans alternative water supply.", "civic"),
@@ -64,10 +72,37 @@ def _summary_prompt(title: str, source: str, snippet: str) -> str:
     )
 
 
+def _parse_label(text: str, categories: list[str] | None = None) -> str | None:
+    """Parse a model output into a single category label.
+
+    Tolerant: lowercase, strips punctuation/quotes, accepts "Category: crime",
+    "crime.", "**crime**", and a sentence containing exactly one allowed label.
+    Takes the first allowed word found; rejects if two different labels appear.
+    Returns the category or None if unparsable.
+    """
+    if not text:
+        return None
+    if categories is None:
+        categories = CATEGORIES
+    cat_set = set(categories)
+    # Normalize: replace non-alphanumeric (except underscore) with spaces,
+    # then split.  Underscores are kept so "govt_scheme" stays intact.
+    normalized = re.sub(r"[^a-z0-9_\s]", " ", text.lower())
+    words = normalized.split()
+    found = [w for w in words if w in cat_set]
+    if not found:
+        return None
+    unique = set(found)
+    if len(unique) > 1:
+        return None  # ambiguous: two different labels
+    return unique.pop()
+
+
 def _label_category(title: str, snippet: str) -> tuple[str, str, int]:
     """Return (category, tag_source, per_article_retries).
 
-    LLM single-label classification; anything unusable falls back to rules.
+    LLM single-label classification with tolerant parsing; anything unusable
+    falls back to rules.
     """
     retries = 0
     prompt = _classify_prompt(title, snippet)
@@ -81,21 +116,41 @@ def _label_category(title: str, snippet: str) -> tuple[str, str, int]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("LLM classify call failed: %s", exc)
         text = ""
-    label = (text or "").strip().lower()
-    # strip surrounding punctuation / quotes
-    label = label.strip('"\'.,:;()[]{}')
-    # per-article retry once on empty/unusable
-    if label not in CATEGORIES:
+    label = _parse_label(text)
+    if label is None:
         retries += 1
         try:
             text = chat_completion(messages, role="enrich", temperature=0, max_tokens=16)
         except Exception as exc:  # noqa: BLE001
             logger.warning("LLM classify retry failed: %s", exc)
             text = ""
-        label = (text or "").strip().lower().strip('"\'.,:;()[]{}')
-    if label in CATEGORIES:
+        label = _parse_label(text)
+    if label is not None:
         return label, "llm", retries
     return classify(title, snippet), "rules", retries
+
+
+def _call_llm(messages: list[dict], model: str, temperature: float, max_tokens: int) -> str:
+    """Call litellm.completion directly with a given model; return text or raise."""
+    kwargs = dict(
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        api_base=OLLAMA_API_BASE,
+        api_key=None,
+        timeout=LLM_TIMEOUT,
+    )
+    resp = litellm.completion(**kwargs)
+    return _extract_text(resp.choices[0].message)
+
+
+def _extract_text(message) -> str:
+    """Combine content + reasoning_content and strip think blocks."""
+    content = getattr(message, "content", None) or ""
+    reasoning = getattr(message, "reasoning_content", None) or ""
+    text = (content + "\n" + reasoning).strip()
+    return THINK_RE.sub("", text).strip()
 
 
 def _label_summary(title: str, source: str, snippet: str) -> tuple[str, str]:
@@ -230,8 +285,10 @@ def enrich(db_path: str | None = None, retry_rules: bool = False) -> int:
 def eval_tagger(db_path: str | None = None) -> str:
     """Compare the LLM single-label classifier vs keyword rules on the DB.
 
-    Returns a report string: agreement %, category confusion table, and up to
-    5 disagreement examples.
+    Evaluates ONLY articles where the LLM returned a valid label (never reports
+    rule-vs-rule agreement). Returns a report string: total, LLM valid, LLM
+    failed (with %), agreement among valid ones, confusion table, and up to
+    10 disagreement examples (title, rules label, llm label).
     """
     from tapal.config import db_path as _db_path
     from tapal.store import connect
@@ -247,27 +304,149 @@ def eval_tagger(db_path: str | None = None) -> str:
     if not rows:
         return "eval-tagger: no articles to evaluate."
 
+    total = len(rows)
+    llm_valid = 0
+    llm_failed = 0
     agree = 0
-    total = 0
     confusion: dict[tuple[str, str], int] = {}
     disagreements: list[tuple[int, str, str, str]] = []
     for rid, title, snippet, cat_rules, _tag_source in rows:
-        cat_llm, _tag_source_llm, _retries = _label_category(title, snippet)
-        total += 1
-        key = (cat_rules or "none", cat_llm)
-        confusion[key] = confusion.get(key, 0) + 1
-        if (cat_rules or "none") == cat_llm:
-            agree += 1
+        cat_llm, tag_source_llm, _retries = _label_category(title, snippet)
+        if tag_source_llm == "llm":
+            llm_valid += 1
+            key = (cat_rules or "none", cat_llm)
+            confusion[key] = confusion.get(key, 0) + 1
+            if (cat_rules or "none") == cat_llm:
+                agree += 1
+            else:
+                disagreements.append((rid, title or "", cat_rules or "none", cat_llm))
         else:
-            disagreements.append((rid, title or "", cat_rules or "none", cat_llm))
+            llm_failed += 1
 
-    agreement = (agree / total * 100) if total else 0.0
-    lines = [f"eval-tagger: {total} articles, agreement {agreement:.1f}%"]
+    failed_pct = (llm_failed / total * 100) if total else 0.0
+    agreement = (agree / llm_valid * 100) if llm_valid else 0.0
+    lines = [
+        f"eval-tagger: {total} articles",
+        f"LLM valid labels: {llm_valid}",
+        f"LLM failed: {llm_failed} ({failed_pct:.1f}%)",
+    ]
+    if llm_valid == 0:
+        lines.append("no valid LLM labels, agreement undefined")
+        return "\n".join(lines)
+    lines.append(f"agreement among valid: {agreement:.1f}%")
     lines.append("Confusion table (rules -> llm):")
     for (r, l), n in sorted(confusion.items()):
         lines.append(f"  {r} -> {l}: {n}")
-    lines.append("Disagreement examples (up to 5):")
-    for rid, title, r, l in disagreements[:5]:
+    lines.append("Disagreement examples (up to 10):")
+    for rid, title, r, l in disagreements[:10]:
         lines.append(f"  id={rid} rules={r} llm={l}: {title[:90]}")
     return "\n".join(lines)
+
+
+def _raise_if_no_valid_llm(report: str) -> str:
+    """Exit non-zero when eval-tagger found no valid LLM labels."""
+    if "no valid LLM labels, agreement undefined" in report:
+        raise SystemExit(1)
+    return report
+
+
+def debug_tag(db_path: str | None = None, n: int = 10) -> str:
+    """Debug the LLM tagger on the first n articles.
+
+    For each article, prints the exact prompt, the raw model output (repr),
+    and the parsed label or parse error.  Also reports valid-label rate and,
+    if more than half the articles fail, switches to rules-first mode in the
+    log.  If two Ollama models are installed, prints valid-label rates side
+    by side for comparison.
+    """
+    from tapal.config import db_path as _db_path
+    from tapal.store import connect
+
+    db_path = db_path or _db_path()
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, title, snippet FROM articles ORDER BY id LIMIT ?", (n,)
+        ).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return "debug-tag: no articles to debug."
+
+    lines = [f"debug-tag: first {len(rows)} articles with model {ENRICH_MODEL}"]
+    valid = 0
+    total = len(rows)
+    for rid, title, snippet in rows:
+        prompt = _classify_prompt(title, snippet)
+        messages = [
+            {"role": "system", "content": "You classify Goa news headlines into one category word."},
+            {"role": "user", "content": prompt},
+        ]
+        text = ""
+        try:
+            text = chat_completion(messages, role="enrich", temperature=0, max_tokens=16)
+        except Exception as exc:  # noqa: BLE001
+            text = f"<ERROR: {exc}>"
+        label = _parse_label(text)
+        status = label if label is not None else "PARSE-FAIL"
+        if label is not None:
+            valid += 1
+        lines.append("")
+        lines.append(f"--- article id={rid}: {title[:80]}")
+        lines.append(f"PROMPT:\n{prompt}")
+        lines.append(f"RAW OUTPUT (repr): {text!r}")
+        lines.append(f"PARSED LABEL: {status}")
+
+    rate = valid / total * 100 if total else 0.0
+    lines.append("")
+    lines.append(f"valid-label rate: {valid}/{total} ({rate:.1f}%)")
+    if rate > 50:
+        lines.append(
+            f"RULES-FIRST MODE: {ENRICH_MODEL} fails on more than half of articles "
+            f"({rate:.1f}% valid); falling back to rules-based tagging."
+        )
+        logger.warning(
+            "ENRICH_MODEL %s fails on >half of articles (%.1f%% valid); rules-first mode",
+            ENRICH_MODEL, rate,
+        )
+
+    # Compare two installed Ollama models side by side if available.
+    model_rates = _compare_installed_models(rows[: min(len(rows), 5)])
+    if model_rates:
+        lines.append("")
+        lines.append("Model comparison (valid-label rate on first 5 articles):")
+        for m, v, t in model_rates:
+            lines.append(f"  {m}: {v}/{t} ({v/t*100:.1f}%)")
+
+    return "\n".join(lines)
+
+
+def _compare_installed_models(rows: list[tuple]) -> list[tuple[str, int, int]]:
+    """If two Ollama models are installed, return (model, valid, total) for each."""
+    try:
+        r = requests.get(f"{OLLAMA_API_BASE.rstrip('/')}/api/tags", timeout=5)
+        tags = r.json().get("models", [])
+    except Exception:  # noqa: BLE001
+        return []
+    model_names = [m.get("name", "") for m in tags if m.get("name")]
+    if len(model_names) < 2:
+        return []
+    results = []
+    for model in model_names[:2]:
+        valid = 0
+        for rid, title, snippet in rows:
+            prompt = _classify_prompt(title, snippet)
+            messages = [
+                {"role": "system", "content": "You classify Goa news headlines into one category word."},
+                {"role": "user", "content": prompt},
+            ]
+            try:
+                text = _call_llm(messages, model, temperature=0, max_tokens=16)
+            except Exception:  # noqa: BLE001
+                text = ""
+            if _parse_label(text) is not None:
+                valid += 1
+        results.append((model, valid, len(rows)))
+    return results
+
 

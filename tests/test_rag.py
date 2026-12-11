@@ -82,3 +82,59 @@ def test_search_chroma_failure_falls_back(monkeypatch):
     monkeypatch.setattr(index, "get_collection", lambda: BadCol())
     results = index.search("water supply", top_k=5)
     assert results == []
+
+
+def test_search_debug_shows_all_distances(monkeypatch):
+    monkeypatch.setattr(index, "get_collection", lambda: FakeCollection(_make_results()))
+    res = index.search_debug("water supply Quepem", top_k=5)
+    assert res["threshold"] == index.RAG_MAX_DISTANCE
+    assert res["embedder"] == "chromadb/default"
+    assert len(res["hits"]) == 2
+    # Both hits returned, even the one above threshold
+    distances = [h["distance"] for h in res["hits"]]
+    assert 0.2 in distances
+    assert 0.9 in distances
+    above = [h for h in res["hits"] if h.get("above_threshold")]
+    assert len(above) == 1  # the 0.9 distance hit
+
+
+def test_hybrid_keyword_fallback_when_vector_all_above_threshold(monkeypatch, tmp_path):
+    # All vector hits are above threshold -> keyword fallback should kick in
+    class HighDistCol:
+        def count(self):
+            return 2
+
+        def query(self, query_texts=None, query_embeddings=None, n_results=5):
+            return {
+                "ids": [["1", "2"]],
+                "documents": [["crime news in Panaji", "traffic in Margao"]],
+                "metadatas": [[
+                    {"title": "Panaji crime", "locality": "Panaji", "source": "X", "published": "2026-12-05"},
+                    {"title": "Margao traffic", "locality": "Margao", "source": "Y", "published": "2026-12-04"},
+                ]],
+                "distances": [[0.95, 0.96]],  # both above 0.7 threshold
+            }
+
+    monkeypatch.setattr(index, "get_collection", lambda: HighDistCol())
+    from tapal.store import connect, clean_and_store
+    import os
+    db = os.environ["DB_PATH"]  # conftest sets this to tmp_path/tapal.db
+    clean_and_store([{
+        "title": "water supply scheme Quepem farmers",
+        "snippet": "Quepem water supply scheme launched for farmers.",
+        "link": "https://example.in/quepem-water",
+        "source": "goa.gov.in",
+        "published": "2026-12-05 00:00:00",
+        "category": "govt_scheme",
+        "locality": "Quepem",
+        "taluka": "Quepem",
+        "district": "South Goa",
+        "lat": 15.2,
+        "lon": 74.0,
+    }], db_path=db)
+    results = index.search("water supply Quepem", top_k=5, db_path=db)
+    # Vector hits all above threshold, so keyword fallback finds the Quepem article
+    assert len(results) >= 1, results
+    assert any("quepem" in r.get("document", "").lower() for r in results), results
+    # Hits should be labeled keyword
+    assert all(r.get("source") == "keyword" for r in results), results
