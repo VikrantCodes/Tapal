@@ -4,7 +4,10 @@
       "name": "Panaji",
       "aliases": [
         "panjim",
-        "nova goa"
+        "nova goa",
+        "deputy collector",
+        "goa ceo",
+        "chief electoral officer"
       ],
       "taluka": "Tiswadi",
       "district": "North Goa",
@@ -620,6 +623,344 @@
       "district": "South Goa",
       "lat": 15.25,
       "lon": 73.98
+    },
+    {
+      "name": "Goa Assembly",
+      "aliases": [
+        "goa assembly",
+        "goa legislative assembly",
+        "assembly goa"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.499,
+      "lon": 73.833
+    },
+    {
+      "name": "Panaji East",
+      "aliases": [
+        "panaji east"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.5,
+      "lon": 73.84
+    },
+    {
+      "name": "Panaji West",
+      "aliases": [
+        "panaji west"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.49,
+      "lon": 73.81
+    },
+    {
+      "name": "Anjuna",
+      "aliases": [
+        "anjuna"
+      ],
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.275,
+      "lon": 73.705
+    },
+    {
+      "name": "Vile Parle",
+      "aliases": [
+        "vile parle"
+      ],
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.31,
+      "lon": 73.8
+    },
+    {
+      "name": "Shirodem",
+      "aliases": [
+        "shirodem"
+      ],
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.53,
+      "lon": 73.82
+    },
+    {
+      "name": "Pomburpa",
+      "aliases": [
+        "pomburpa"
+      ],
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.33,
+      "lon": 73.84
+    },
+    {
+      "name": "Priol",
+      "aliases": [
+        "priol"
+      ],
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.29,
+      "lon": 74.01
+    },
+    {
+      "name": "Madgou",
+      "aliases": [
+        "madgou"
+      ],
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.37,
+      "lon": 74.05
+    },
+    {
+      "name": "Cuncolim",
+      "aliases": [
+        "cuncolim"
+      ],
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.28,
+      "lon": 73.92
+    },
+    {
+      "name": "Curtorim",
+      "aliases": [
+        "curtorim"
+      ],
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.29,
+      "lon": 73.89
+    },
+    {
+      "name": "Siridai",
+      "aliases": [
+        "siridai"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.47,
+      "lon": 73.87
+    },
+    {
+      "name": "BITS Pilani Goa",
+      "aliases": [
+        "bits pilani",
+        "bits pilani goa",
+        "bits goa"
+      ],
+      "taluka": "Cansaulim",
+      "district": "South Goa",
+      "lat": 15.263,
+      "lon": 73.933
+    },
+    {
+      "name": "Goa University",
+      "aliases": [
+        "goa university",
+        "university of goa"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.465,
+      "lon": 73.833
+    },
+    {
+      "name": "Goa State Electricity Board",
+      "aliases": [
+        "goa power",
+        "goa electricity",
+        "gedb"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.49,
+      "lon": 73.83
+    },
+    {
+      "name": "Divar",
+      "aliases": [
+        "divar"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.497,
+      "lon": 73.839
+    },
+    {
+      "name": "Chandel",
+      "aliases": [
+        "chandel"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.463,
+      "lon": 73.83
+    },
+    {
+      "name": "Curtorim Lake",
+      "aliases": [
+        "curtorim lake"
+      ],
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.305,
+      "lon": 73.885
+    },
+    {
+      "name": "Kankavli",
+      "aliases": [
+        "kankavli"
+      ],
+      "taluka": "Sanguem",
+      "district": "South Goa",
+      "lat": 15.16,
+      "lon": 74.11
+    },
+    {
+      "name": "Netlim",
+      "aliases": [
+        "netlim"
+      ],
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.48,
+      "lon": 73.97
+    },
+    {
+      "name": "Pirla",
+      "aliases": [
+        "pirla"
+      ],
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.53,
+      "lon": 73.93
+    },
+    {
+      "name": "Ambolim",
+      "aliases": [
+        "ambolim"
+      ],
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.53,
+      "lon": 73.92
+    },
+    {
+      "name": "Satigil",
+      "aliases": [
+        "satigil"
+      ],
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.44,
+      "lon": 73.9
+    },
+    {
+      "name": "Mandrem",
+      "aliases": [
+        "mandrem"
+      ],
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.53,
+      "lon": 73.8
+    },
+    {
+      "name": "Agarwadi",
+      "aliases": [
+        "agarwadi"
+      ],
+      "taluka": "Pernem",
+      "district": "North Goa",
+      "lat": 15.54,
+      "lon": 73.83
+    },
+    {
+      "name": "Shirodem Beach",
+      "aliases": [
+        "shirodem beach"
+      ],
+      "taluka": "Bardez",
+      "district": "North Goa",
+      "lat": 15.53,
+      "lon": 73.82
+    },
+    {
+      "name": "Talpona",
+      "aliases": [
+        "talpona"
+      ],
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 15.04,
+      "lon": 74.02
+    },
+    {
+      "name": "Patnem",
+      "aliases": [
+        "patnem"
+      ],
+      "taluka": "Canacona",
+      "district": "South Goa",
+      "lat": 15.07,
+      "lon": 74.03
+    },
+    {
+      "name": "Rajbag",
+      "aliases": [
+        "rajbag"
+      ],
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.35,
+      "lon": 74.07
+    },
+    {
+      "name": "Shirode",
+      "aliases": [
+        "shirode"
+      ],
+      "taluka": "Ponda",
+      "district": "South Goa",
+      "lat": 15.36,
+      "lon": 74.03
+    },
+    {
+      "name": "Bicholim Junction",
+      "aliases": [
+        "bicholim junction"
+      ],
+      "taluka": "Bicholim",
+      "district": "North Goa",
+      "lat": 15.47,
+      "lon": 73.9
+    },
+    {
+      "name": "Margao Junction",
+      "aliases": [
+        "margao junction"
+      ],
+      "taluka": "Salcete",
+      "district": "South Goa",
+      "lat": 15.28,
+      "lon": 73.95
+    },
+    {
+      "name": "Panjim Jetty",
+      "aliases": [
+        "panjim jetty",
+        "panaji jetty"
+      ],
+      "taluka": "Tiswadi",
+      "district": "North Goa",
+      "lat": 15.498,
+      "lon": 73.833
     }
   ]
 }

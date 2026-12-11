@@ -31,7 +31,7 @@ def shot(page, out: Path, name: str) -> None:
 def open_tab(page, label: str) -> bool:
     """Click a Streamlit tab by its visible label (emoji included)."""
     try:
-        page.locator(TABLIST).get_by_text(label, exact=True).first.click()
+        page.get_by_role("tab", name=label, exact=True).first.click()
         settle(page, 4.0)
         return True
     except Exception as exc:  # noqa: BLE001

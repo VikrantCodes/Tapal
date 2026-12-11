@@ -357,8 +357,8 @@ def _inject_css(theme: Theme) -> None:
         .tp-marquee {{
           flex: 1; min-width: 0; overflow: hidden;
           /* Fade the edges so text never looks cut off. */
-          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
-          mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
         }}
         .tp-marquee-track {{
           display: inline-flex; gap: 2.4rem; white-space: nowrap;
@@ -371,6 +371,7 @@ def _inject_css(theme: Theme) -> None:
         .tp-marquee-item {{
           font-size: .74rem; color: {theme.muted}; pointer-events: none;
           display: inline-flex; align-items: center; gap: .45rem;
+          padding-left: 1.1rem;
         }}
         .tp-marquee-item b {{ color: {theme.text}; font-weight: 600; }}
         .tp-marquee-item.latest b {{ color: {theme.text}; }}
@@ -443,10 +444,84 @@ def _inject_css(theme: Theme) -> None:
         }}
         .tp-chip.live {{ background: {theme.text}; border-color: {theme.text}; color: {theme.bg}; }}
 
+        /* ---------- segmented theme control ---------- */
+        [data-testid="stSegmentedControl"], [data-testid="stButtonGroup"] {{
+          display: flex !important;
+          flex-wrap: nowrap !important;
+          gap: 2px !important;
+          background: {theme.surface} !important;
+          border: 1px solid {theme.border} !important;
+          border-radius: 9px !important;
+          padding: 2px !important;
+          width: 100%;
+        }}
+        [data-testid="stSegmentedControl"] button, [data-testid="stButtonGroup"] button {{
+          flex: 1 1 0;
+          min-width: 0;
+          white-space: nowrap;
+          border: none !important;
+          background: transparent !important;
+          color: {theme.muted} !important;
+          border-radius: 7px !important;
+          font-size: .82rem !important;
+          padding: .22rem .3rem !important;
+          transition: background .16s, color .16s;
+        }}
+        [data-testid="stSegmentedControl"] button:hover, [data-testid="stButtonGroup"] button:hover {{
+          background: {theme.surface_alt} !important;
+          color: {theme.text} !important;
+        }}
+        [data-testid="stSegmentedControl"] button[aria-checked="true"],
+        [data-testid="stSegmentedControl"] button[aria-pressed="true"],
+        [data-testid="stButtonGroup"] button[aria-checked="true"],
+        [data-testid="stButtonGroup"] button[aria-pressed="true"] {{
+          background: {theme.text} !important;
+          color: {theme.bg} !important;
+          font-weight: 700;
+        }}
+        [data-testid="stSegmentedControl"] svg {{ display: none; }}
+        /* Streamlit renders an emoji icon next to an emoji label.  Keep the
+           label, drop the duplicate glyph. */
+        [data-testid="stSegmentedControl"] [data-testid="stIconEmoji"],
+        [data-testid="stButtonGroup"] [data-testid="stIconEmoji"] {{
+          display: none !important;
+        }}
+
+        /* ---------- popover trigger ---------- */
+        /* Streamlit renders a Material "expand_more" glyph inside the
+           popover button; it leaks as text next to the gear. */
+        [data-testid="stPopover"] button [data-testid="stIconMaterial"],
+        [data-testid="stPopover"] button .material-icons,
+        [data-testid="stPopover"] button span[aria-hidden="true"]:not(:empty) {{
+          font-size: 0 !important;
+          width: 0 !important;
+          overflow: hidden;
+        }}
+        [data-testid="stPopover"] button {{
+          min-width: 0 !important;
+          padding-left: .55rem !important;
+          padding-right: .55rem !important;
+        }}
+        [data-testid="stPopover"] button > span:last-child {{
+          font-size: 0 !important;
+        }}
+
         /* ---------- map controls ---------- */
         .tp-mapctl-row {{
-          display: flex; align-items: center; gap: .35rem;
-          margin-bottom: .45rem; flex-wrap: wrap;
+          display: flex; align-items: center; gap: .3rem;
+          flex-wrap: nowrap; pointer-events: auto;
+          background: {theme.legend_bg};
+          border: 1px solid {theme.border};
+          border-radius: 10px;
+          padding: .22rem .3rem;
+          backdrop-filter: blur(10px);
+          box-shadow: 0 6px 18px rgba(0,0,0,.22);
+        }}
+        .tp-mapctl-floating {{
+          position: absolute !important;
+          top: 12px; left: 12px; z-index: 20;
+          width: auto !important;
+          margin: 0 !important;
         }}
         .tp-mapctl-label {{
           font-size: .58rem; font-weight: 700; letter-spacing: .16em;
@@ -573,9 +648,19 @@ def _render_map_controls() -> None:
 def _render_sync_bridge() -> None:
     """Client-side bridge: the map follows the feed, and the controls work.
 
-    The script runs inside a same-origin iframe, so it can reach the page
-    DOM and the parent's Plotly instance.  Everything here is client side: no
+    The script runs inside a same-origin iframe, so it can reach the page DOM
+    and the parent's Plotly instance.  Everything here is client side: no
     Streamlit rerun is triggered, so scrolling and zooming stay smooth.
+
+    Two rules keep it safe across Streamlit reruns:
+
+    * The bridge is installed once on the parent window and reused.  A rerun
+      creates a new iframe, but the delegated listeners on the parent
+      document survive, so they are not attached twice.
+    * Nothing is ever moved in the DOM.  Streamlit owns the nodes it renders
+      and reconciles them on the next run, so a node that was moved into
+      another container is simply lost.  The controls are repositioned with
+      absolute positioning instead.
     """
     import streamlit.components.v1 as components
 
@@ -583,18 +668,15 @@ def _render_sync_bridge() -> None:
         """
         <script>
         (function () {
-          // The iframe is same-origin with the page, so the script can reach
-          // the parent DOM and the parent's Plotly instance.  Everything here
-          // is client side: no Streamlit rerun is triggered, so scrolling
-          // stays smooth.
           const parentDoc = window.parent.document;
           const parentWin = window.parent;
           if (!parentDoc) return;
-          if (parentDoc.getElementById("tapal-sync-ready")) return;
-          const marker = parentDoc.createElement("div");
-          marker.id = "tapal-sync-ready";
-          marker.style.display = "none";
-          parentDoc.body.appendChild(marker);
+
+          const existing = parentWin.__tapalBridge;
+          if (existing) { existing.refresh(); return; }
+
+          const homeRanges = new WeakMap();
+          let observer = null;
 
           function plots() {
             return Array.from(parentDoc.querySelectorAll(".js-plotly-plot"));
@@ -634,12 +716,10 @@ def _render_sync_bridge() -> None:
           }
 
           // ---- map controls -------------------------------------------
-          // Plotly widens the x range to preserve the aspect ratio, so the
-          // range the user starts with is not the nominal one in the
-          // figure's meta.  The range each plot is first seen with is
-          // remembered, and Reset returns to exactly that.
-          const homeRanges = new WeakMap();
-
+          // Reset returns to the full Goa geographic view.  The nominal
+          // range is used so the result does not depend on the width of the
+          // container the chart happens to be in; Plotly then widens the
+          // x axis to preserve the aspect ratio.
           function rememberHome() {
             plots().forEach(function (plot) {
               if (homeRanges.has(plot)) return;
@@ -648,26 +728,15 @@ def _render_sync_bridge() -> None:
               const x = plot.layout.xaxis.range;
               const y = plot.layout.yaxis.range;
               if (!x || !y) return;
-              // Reset returns to the full Goa geographic view.  The nominal
-              // range is used so the result does not depend on the width of
-              // the container the chart happens to be in; Plotly then widens
-              // the x axis to preserve the aspect ratio.
               homeRanges.set(plot, {
                 x: home ? home.x.slice() : x.slice(),
                 y: home ? home.y.slice() : y.slice()
               });
             });
           }
-          // Capture the opening view before the user can zoom.
-          rememberHome();
-          parentWin.setInterval(rememberHome, 800);
-
-          function homeRange(plot) {
-            rememberHome();
-            return homeRanges.get(plot);
-          }
 
           function zoomBy(factor) {
+            rememberHome();
             plots().forEach(function (plot) {
               const x = plot.layout.xaxis.range;
               const y = plot.layout.yaxis.range;
@@ -680,23 +749,21 @@ def _render_sync_bridge() -> None:
                 parentWin.Plotly.relayout(plot, {
                   "xaxis.range": [cx - halfX, cx + halfX],
                   "yaxis.range": [cy - halfY, cy + halfY]
-                }, {
-                  transition: {duration: 320, easing: "cubic-in-out"}
-                });
+                }, {transition: {duration: 320, easing: "cubic-in-out"}});
               } catch (e) { /* ignore */ }
             });
           }
 
           function resetView() {
+            rememberHome();
             plots().forEach(function (plot) {
-              const home = homeRange(plot);
+              const home = homeRanges.get(plot);
+              if (!home) return;
               try {
                 parentWin.Plotly.relayout(plot, {
                   "xaxis.range": home.x,
                   "yaxis.range": home.y
-                }, {
-                  transition: {duration: 420, easing: "cubic-in-out"}
-                });
+                }, {transition: {duration: 420, easing: "cubic-in-out"}});
               } catch (e) { /* ignore */ }
             });
           }
@@ -732,18 +799,72 @@ def _render_sync_bridge() -> None:
             button.textContent = on ? "Pulse: Off" : "Pulse: On";
           }
 
-          parentDoc.addEventListener("click", function (event) {
-            const target = event.target;
-            if (!target || !target.getAttribute) return;
-            const action = target.getAttribute("data-mapctl");
-            if (!action) return;
-            event.preventDefault();
-            if (action === "zin") zoomBy(0.62);
-            else if (action === "zout") zoomBy(1.62);
-            else if (action === "reset") resetView();
-            else if (action === "pulse") togglePulse(target);
-          });
+          // ---- refresh after every Streamlit rerun -------------------
+          function refresh() {
+            rememberHome();
+            cleanPopover();
+            floatControls();
+            observeCards();
+          }
 
+          // The settings trigger carries a Material "expand_more" glyph
+          // that shows up as stray text next to the gear.
+          function cleanPopover() {
+            parentDoc.querySelectorAll(
+              '[data-testid="stPopover"] button [data-testid="stIconMaterial"]'
+            ).forEach(function (el) {
+              const holder = el.closest("div[aria-hidden='true']") || el;
+              if (holder && holder.parentElement) holder.remove();
+              else el.remove();
+            });
+          }
+
+          // Float the controls over the chart by positioning them, never by
+          // moving them: Streamlit reconciles the nodes it owns, and a node
+          // moved into another container disappears on the next rerun.
+          function floatControls() {
+            const row = parentDoc.querySelector(".tp-mapctl-row");
+            const plot = parentDoc.querySelector(".js-plotly-plot");
+            if (!row || !plot) return;
+            const pr = plot.getBoundingClientRect();
+            // On another tab the chart is hidden and its box is empty.
+            // Positioning from that box would throw the controls across the
+            // page and cover the tab bar.
+            if (!pr.width || !pr.height || pr.width < 40) {
+              row.style.display = "none";
+              return;
+            }
+            row.style.display = "";
+            const host = row.offsetParent || parentDoc.body;
+            if (getComputedStyle(host).position === "static") {
+              host.style.position = "relative";
+            }
+            const hr = host.getBoundingClientRect();
+            row.style.position = "absolute";
+            row.style.left = Math.round(pr.left - hr.left + 12) + "px";
+            row.style.top = Math.round(pr.top - hr.top + 12) + "px";
+            row.style.margin = "0";
+            row.style.zIndex = "20";
+          }
+
+          function observeCards() {
+            if (!parentWin.IntersectionObserver) return;
+            if (!observer) observer = new parentWin.IntersectionObserver(function (entries) {
+              entries.forEach(function (entry) {
+                if (!entry.isIntersecting) return;
+                emphasise(entry.target.getAttribute("data-locality"));
+              });
+            }, {threshold: 0.7});
+            parentDoc.querySelectorAll("[data-locality]").forEach(function (el) {
+              if (!el.dataset.tapalObserved) {
+                el.dataset.tapalObserved = "1";
+                observer.observe(el);
+              }
+            });
+          }
+
+          // Delegated listeners live on the parent document, which survives
+          // Streamlit reruns, so they are attached exactly once.
           parentDoc.addEventListener("mouseover", function (event) {
             const target = event.target;
             const card = target && target.closest ? target.closest("[data-locality]") : null;
@@ -758,24 +879,21 @@ def _render_sync_bridge() -> None:
             clearEmphasis();
           }, true);
 
-          // Scroll focus: a card that fills the viewport highlights its pin.
-          if (parentWin.IntersectionObserver) {
-            const observer = new parentWin.IntersectionObserver(function (entries) {
-              entries.forEach(function (entry) {
-                if (!entry.isIntersecting) return;
-                emphasise(entry.target.getAttribute("data-locality"));
-              });
-            }, {threshold: 0.7});
-            // Cards are replaced on every rerun, so keep re-binding them.
-            parentWin.setInterval(function () {
-              parentDoc.querySelectorAll("[data-locality]").forEach(function (el) {
-                if (!el.dataset.tapalObserved) {
-                  el.dataset.tapalObserved = "1";
-                  observer.observe(el);
-                }
-              });
-            }, 800);
-          }
+          parentDoc.addEventListener("click", function (event) {
+            const target = event.target;
+            if (!target || !target.getAttribute) return;
+            const action = target.getAttribute("data-mapctl");
+            if (!action) return;
+            event.preventDefault();
+            if (action === "zin") zoomBy(0.62);
+            else if (action === "zout") zoomBy(1.62);
+            else if (action === "reset") resetView();
+            else if (action === "pulse") togglePulse(target);
+          });
+
+          parentWin.__tapalBridge = {refresh: refresh};
+          refresh();
+          parentWin.setInterval(refresh, 800);
         })();
         </script>
         """,
@@ -809,19 +927,19 @@ def _apply_model_choice(model: str) -> None:
 
 
 def _render_theme_switch() -> None:
-    """A compact three-state theme control: System, Light, Dark."""
+    """A compact single-row segmented control: System, Light, Dark."""
     preference = st.session_state.get("theme_preference", "System")
     icons = {"System": "🖥", "Light": "☀", "Dark": "🌙"}
-    choice = st.radio(
+    choice = st.segmented_control(
         "Theme",
         ["System", "Light", "Dark"],
-        horizontal=True,
-        index=["System", "Light", "Dark"].index(preference),
+        default=preference,
         key="theme_toggle",
         label_visibility="collapsed",
+        help="System follows the operating system's light or dark setting.",
         format_func=lambda value: icons.get(value, value),
     )
-    if choice != preference:
+    if choice and choice != preference:
         st.session_state.theme_preference = choice
         settings.set_setting("theme_preference", choice)
         st.rerun()
@@ -896,14 +1014,21 @@ def _render_header(snapshot: dict, headline: str) -> None:
             unsafe_allow_html=True,
         )
     with ticker_col:
-        ticker = (
-            '<span class="tp-live"></span><b>Now</b> &nbsp;'
-            + _esc(headline) if headline else "<span class='tp-muted'>No stories yet</span>"
+        # The headline itself lives in the strip below; repeating it here
+        # would show the same story twice.  The header carries the status.
+        overview = snapshot["overview"]
+        updated = (overview.get("latest") or "")[:16].replace("T", " ")
+        status = (
+            f'<span class="tp-live"></span>'
+            f"<b>{overview['total']:,}</b> stories · "
+            f"<b>{overview['sources']:,}</b> sources · "
+            f"<b>{overview['localities']:,}</b> places"
+            + (f" · updated {updated}" if updated else "")
         )
         st.markdown(
             '<div class="tp-header" style="padding:.55rem .85rem;border-left:none;'
             'border-right:none;border-radius:0;">'
-            f'<div class="tp-summary">{ticker}</div></div>',
+            f'<div class="tp-summary">{status}</div></div>',
             unsafe_allow_html=True,
         )
     with controls_col:
@@ -1107,8 +1232,10 @@ def _story_card(a) -> None:
     colour = _category_colour(cat)
     loc = a.get("locality") or "Goa-wide"
     title = _esc(a["title"])
-    if len(title) > 124:
-        title = title[:121] + "…"
+    if len(title) > 150:
+        # Cut on a word boundary so the headline never ends mid-word.
+        cut = title[:150].rsplit(" ", 1)[0].rstrip(",;:-")
+        title = cut + "…"
     hook = _esc(hook_line(a))
     source = _esc(a.get("source") or "")
     when = _esc(_relative_time(a.get("published")))
@@ -1423,13 +1550,15 @@ def main() -> None:
     with tab_map:
         map_col, panel_col = st.columns([3, 2], vertical_alignment="top")
         with map_col:
-            _render_map_controls()
             _render_legend()
             event = st.plotly_chart(
                 fig, on_select="rerun", key="goamap", selection_mode="points",
                 width="stretch",
                 config={"displayModeBar": False, "scrollZoom": True},
             )
+            # Rendered after the chart so the bridge can float it over the
+            # canvas without moving any node Streamlit owns.
+            _render_map_controls()
             if event and event.selection:
                 points = event.selection.get("points", [])
                 if points:

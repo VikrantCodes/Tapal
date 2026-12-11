@@ -162,3 +162,16 @@
 - [x] T122 Story headlines are external links opening in a new tab
 - [x] T123 Sidebar reordered: filters and actions first, corpus facts after
 - [x] T124 New tests for relevance, the gazetteer and the label engine
+
+## Live UI regression pass (against the running dashboard)
+
+- [x] T125 Theme switch rebuilt as a single-row segmented control (`st.segmented_control`) with crisp icons; Streamlit's duplicate emoji glyph hidden
+- [x] T126 The `expand_more` glyph removed from the settings trigger by the bridge, not merely hidden
+- [x] T127 Map controls float over the canvas by absolute positioning; the bridge no longer moves any node Streamlit owns, which was losing them on every rerun
+- [x] T128 The bridge is re-entrant: it is installed once on the parent window and refreshed after each rerun, so hover sync and the controls survive
+- [x] T129 Header carries the corpus status instead of repeating the headline the strip already shows
+- [x] T130 Ticker edges masked and the track padded, so the first headline is not clipped
+- [x] T131 Labels keep clear of the pins; a blocked label is nudged aside instead of dropped
+- [x] T132 Gazetteer grown to 100 curated places, including constituencies and institutions; two Panaji role aliases added
+- [x] T133 Headlines cut on a word boundary
+- [x] T134 Tests for the header, the theme control, the bridge and the label placement

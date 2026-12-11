@@ -112,13 +112,17 @@ def _label_key(text: str) -> str:
 def _place_labels(
     candidates: list[tuple[float, float, str, int]],
     min_dist: float = 0.075,
+    occupied: list[tuple[float, float]] | None = None,
+    pin_clearance: float = 0.030,
 ) -> list[tuple[float, float, str, int]]:
     """Place map labels without collisions.
 
     ``candidates`` are ``(x, y, text, priority)`` tuples, lower priority
     first.  A label is kept only when its text has not been used yet and it
-    stands clear of every label already placed.  The result is deterministic:
-    the same input always produces the same map.
+    stands clear of every label already placed.  It must also not land on a
+    pin - a label on top of a marker reads as a jumble - but rather than
+    dropping such a label it is nudged aside first, so no place disappears
+    from the map.  The result is deterministic.
     """
     placed: list[tuple[float, float, str, int]] = []
     used: set[str] = set()
@@ -126,11 +130,34 @@ def _place_labels(
         key = _label_key(text)
         if not key or key in used:
             continue
-        if any(
-            (x - px) ** 2 + (y - py) ** 2 < min_dist ** 2
-            for px, py, _t, _p in placed
-        ):
-            continue
+
+        def clashes(px: float, py: float) -> bool:
+            if any(
+                (px - lx) ** 2 + (py - ly) ** 2 < min_dist ** 2
+                for lx, ly, _t, _p in placed
+            ):
+                return True
+            return bool(occupied) and any(
+                (px - ox) ** 2 + (py - oy) ** 2 < pin_clearance ** 2
+                for ox, oy in occupied
+            )
+
+        if clashes(x, y):
+            nudged = None
+            for radius in (0.026, 0.042, 0.058):
+                for angle in range(0, 360, 45):
+                    rad = math.radians(angle)
+                    nx = x + radius * math.cos(rad)
+                    ny = y + radius * math.sin(rad)
+                    if not clashes(nx, ny):
+                        nudged = (nx, ny)
+                        break
+                if nudged:
+                    break
+            if nudged is None:
+                continue
+            x, y = nudged
+
         placed.append((x, y, text, priority))
         used.add(key)
     return placed
@@ -485,7 +512,9 @@ def goa_map_figure(
         candidates.append((taluka_x[i], taluka_y[i], name, 1))
     for name, (lat, lon) in KEY_TOWNS.items():
         x, y = project(lon, lat)
-        candidates.append((x, y, name, 2))
+        # Offset town labels a little: towns often have a pin, and a label
+        # sitting exactly on its marker reads as a jumble.
+        candidates.append((x + 0.013, y + 0.011, name, 2))
 
     ordered = sorted(place_counts.items(), key=lambda kv: -kv[1])
     story_names = {
@@ -495,7 +524,9 @@ def goa_map_figure(
         x, y = project(place_lon[name], place_lat[name])
         candidates.append((x + 0.010, y + 0.008, name, 3))
 
-    placed = _place_labels(candidates)
+    # Pin positions are occupied: no label may land on a marker.
+    occupied = list(zip(pin_x, pin_y))
+    placed = _place_labels(candidates, occupied=occupied)
     # The selected place always gets its label, even if it is crowded.
     if selected_locality and selected_locality in story_names:
         key = _label_key(selected_locality)

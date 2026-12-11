@@ -222,15 +222,18 @@ separate: the inference endpoint comes from the environment and must be reachabl
 the internet, never from `localhost`.
 
 ## Flow
-scrapers -> pandas clean -> SQLite -> locate (keyword, then LLM) -> LLM enrich (JSON) -> Chroma index
-Filters -> parameterised SQL -> DataFrame -> group by locality -> Plotly pins on the drawn Goa map -> click -> side panel
+scrapers -> pandas clean -> SQLite -> locate (gazetteer, then dateline) -> relevance -> LLM enrich (JSON) -> Chroma index
+Filters -> parameterised SQL -> DataFrame -> group by locality -> Plotly pins on the contextual map -> click -> side panel
 Question -> router -> SQL path and/or vector path -> answer with links
 
 Dashboard:
-Filters -> SQL -> DataFrame -> insights aggregates + localised pins -> immersive map + hook-line cards
-Pin click / card action -> session state -> progress event -> XP, badges, streak -> re-render
+Filters -> SQL (local stories only) -> DataFrame -> insights aggregates + localised pins -> contextual map + hook-line cards
+Hover or scroll a card -> client-side bridge -> Plotly.Fx.hover on the matching pin (no rerun)
+Map controls -> client-side bridge -> Plotly.relayout / Plotly.animate (no rerun)
+Pin click -> session state -> re-render with the selection highlighted
 Briefing -> briefing_payload() -> hook-line cards grouped by category
 Inference -> provider abstraction (lmstudio | ollama | litellm) -> model id per role
+Theme -> preference (System | Light | Dark) -> theme.py tokens -> CSS and the map figure
 
 ## Enrichment prompt
 System: "You label Goa news headlines. Return only a JSON list, one object per input id, with keys id, category, locality, sentiment, summary. Use only the allowed values."

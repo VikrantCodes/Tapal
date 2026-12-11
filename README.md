@@ -116,16 +116,17 @@ The interface is a map-first news desk, in one of two strict themes:
 - **Light** — pure white (`#FFFFFF`) background, `#F7F7F7` panels, `#E2E2E2` borders,
   `#000000` text, `#525252` muted.
 
-The header carries a compact **System / Light / Dark** switch. *System* follows the
-operating system, so the page and the map match the device. The choice is remembered.
+The header carries a compact **System / Light / Dark** segmented switch. *System*
+follows the operating system, so the page and the map match the device. The choice is
+remembered.
 
-The header is one clean row: wordmark, a live ticker, **Refresh data**, the theme
+The header is one clean row: wordmark, a status line, **Refresh data**, the theme
 switch and a **⚙️ settings** popover. The provider, model, endpoint and API key live
 there and in the **Ask** tab — not in the top bar, which stays consumer-facing. Under
-the header runs a thin headline strip with the latest stories, the newest one marked.
-The sidebar puts the filters and the Reset / Scrape actions first, then the grounded
-corpus facts: story count, active sources, places covered, geocoded coverage and last
-update.
+the header runs a thin headline strip with the latest stories, the newest one marked
+once; the header line carries the corpus status instead of repeating the headline. The
+sidebar puts the filters and the Reset / Scrape actions first, then the grounded corpus
+facts: story count, active sources, places covered, geocoded coverage and last update.
 
 Four tabs:
 
@@ -133,9 +134,11 @@ Four tabs:
   neighbouring land, the Arabian Sea to the west, both districts, all twelve talukas and
   key towns. Glowing pins carry rich hover cards (place, taluka, district, story count,
   top headline). Click a pin to dispatch its stories. Above the map sit **Zoom in**,
-  **Zoom out**, **Reset map** and a single **Pulse** toggle; all four run in the
-  browser, so the map never reloads the page. Labels are placed by one collision-aware
-  engine, so no place is labelled twice and no two labels overlap.
+  **Zoom out**, **Reset map** and a single **Pulse** toggle, floating transparently
+  over the canvas; all four run in the browser, so the map never reloads the page.
+  Labels are placed by one collision-aware engine that also keeps them off the pins and
+  nudges a blocked label aside rather than dropping it, so no place is labelled twice,
+  no two labels overlap and nothing disappears.
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
 - **Ask** — routed questions answered with SQL (with the generated query shown) and/or
@@ -315,9 +318,17 @@ Measured on the live corpus (60 articles):
 
 | | before | after |
 |---|---|---|
-| Stories pinned to a locality | 15 (25%) | **30 (50%)** |
+| Stories pinned to a locality | 15 (25%) | **36 (60%)** |
 | Off-topic wire stories separated | 0 | **11** |
 | Local stories | 60 | **49** |
+
+The gazetteer now holds 100 curated places - towns, beaches, the twelve talukas, both
+districts, constituencies and institutions such as Mandovi Bridge, the Goa Assembly and
+BITS Pilani Goa - on top of the 362 villages.  A dateline such as `NT Reporter Panaji`
+resolves to its place when the text names no other location, and a dispatch naming a
+role whose office is in Panaji (the Deputy Collector, the Chief Electoral Officer)
+resolves there too.  What remains statewide is genuinely statewide: the Assembly, the
+budget and the electoral roll.
 
 Run `tapal backfill --all` to re-resolve the locality and relevance of every stored
 article.

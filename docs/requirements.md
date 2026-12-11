@@ -66,7 +66,11 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR37 The corpus summary appears in exactly one place, and the filters and their actions stay above it in the sidebar.
 - NFR38 Every story headline is a link to its source, opened in a new tab.
 - NFR39 A story is local when it names a Goa place, carries a Goan marker, or comes from a Goa outlet and names no other region. Off-topic wire copy is tagged and kept out of the ticker, the map and the local feed.
-- NFR40 Locality resolution must recover stories that name a place only in the dateline, and must cover landmarks and talukas, not just the twelve main towns.
+- NFR40 Locality resolution must recover stories that name a place only in the dateline, and must cover landmarks, talukas, constituencies and institutions, not just the twelve main towns.
+- NFR41 A label blocked by a pin must be nudged aside, not dropped: no place may disappear from the map.
+- NFR42 The map controls float over the canvas, and the client-side bridge must never move a node Streamlit owns - a moved node is lost when Streamlit reconciles the tree on the next rerun.
+- NFR43 The client-side bridge must survive a Streamlit rerun: a rerun replaces the iframe, so the bridge is installed once on the parent window and reused.
+- NFR44 The theme switch must be a segmented control, not a radio, so it stays on one row without radio circles.
 
 
 ## Out of scope
