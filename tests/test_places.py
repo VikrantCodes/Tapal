@@ -30,18 +30,24 @@ def test_match_place_none():
 
 
 def test_extract_dateline():
-    assert extract_dateline("NT Reporter Panaji: The rights panel acted.") == "Panaji"
-    assert extract_dateline("Margao — The fair opened today.") == "Margao"
-    assert extract_dateline("Reporter Vasco: crime rising.") == "Vasco"
-    assert extract_dateline("Our Bureau Ponda: new scheme launched.") == "Ponda"
-    assert extract_dateline("No dateline here, just news.") is None
-    assert extract_dateline("") is None
+    places = load_places()
+    assert extract_dateline("NT Reporter Panaji: The rights panel acted.", places) == "Panaji"
+    assert extract_dateline("Margao — The fair opened today.", places) is None  # em-dash not a token
+    assert extract_dateline("Reporter Vasco: crime rising.", places) is None  # Reporter alone not a token
+    assert extract_dateline("Staff Reporter Margao The annual fair began.", places) == "Margao"
+    assert extract_dateline("PTI Panaji The government acts.", places) == "Panaji"
+    assert extract_dateline("IANS Panaji New factory opens.", places) == "Panaji"
+    assert extract_dateline("HNN Mapusa Road work starts.", places) == "Mapusa"
+    assert extract_dateline("TNN Ponda Water scheme launched.", places) == "Ponda"
+    assert extract_dateline("No dateline here, just news.", places) is None
+    assert extract_dateline("", places) is None
 
 
 def test_strip_dateline():
-    assert strip_dateline("NT Reporter Panaji: The rights panel acted.") == "The rights panel acted."
-    assert strip_dateline("Margao — The fair opened today.") == "The fair opened today."
-    assert strip_dateline("No dateline here.") == "No dateline here."
+    places = load_places()
+    assert strip_dateline("NT Reporter Panaji: The rights panel acted.", places) == "The rights panel acted."
+    assert strip_dateline("Staff Reporter Margao The annual fair began.", places) == "The annual fair began."
+    assert strip_dateline("No dateline here.", places) == "No dateline here."
 
 
 def test_match_place_with_dateline_stays_goa_wide():
@@ -58,15 +64,15 @@ def test_match_place_with_dateline_stays_goa_wide():
 
 
 def test_match_place_with_dateline_title_wins():
-    """Title names a place -> title locality, dateline recorded separately."""
+    """Title names a place -> title locality, dateline recorded separately. MargaoFeast != Margao."""
     places = load_places()
     locality, dateline, source = match_place_with_dateline(
-        "Panaji water supply plan",
-        "NT Reporter Margao: The plan was announced.",
+        "Margao fair opens, stall owners told to stay within allotted spaces",
+        "NT Reporter Margao The annual MargaoFeast Fair began yesterday.",
         places,
     )
-    assert locality == "Panaji"
-    assert dateline == "Margao"
+    assert locality == "Margao"   # via title
+    assert dateline == "Margao"   # dateline recorded separately
     assert source == "title"
 
 

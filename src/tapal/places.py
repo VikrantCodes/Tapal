@@ -11,12 +11,18 @@ from tapal.config import GOA_LAT_MAX, GOA_LAT_MIN, GOA_LON_MAX, GOA_LON_MIN, PLA
 
 _PLACES_CACHE: list[dict[str, Any]] | None = None
 
-# Dateline patterns at the start of a snippet: "NT Reporter Panaji:", "Panaji —", etc.
-DATELINE_RE = re.compile(
-    r"^\s*(?:NT\s+Reporter\s+|Reporter\s+|Our\s+Bureau\s+|PTI\s+|ANI\s+|IANS\s+)?"
-    r"([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)*)\s*[:—–-]\s*",
-    re.IGNORECASE,
-)
+# Tokens that may introduce a dateline. Only these, followed immediately by a
+# KNOWN place name (whole word), count as a dateline. A dateline alone never
+# sets the story locality; it is recorded separately in dateline_place.
+DATELINE_TOKENS = [
+    "Staff Reporter",
+    "NT Reporter",
+    "NT Bureau",
+    "PTI",
+    "IANS",
+    "HNN",
+    "TNN",
+]
 
 
 def load_places(path: str = PLACES_PATH) -> list[dict[str, Any]]:
@@ -36,38 +42,73 @@ def reset_places_cache() -> None:
     _PLACES_CACHE = None
 
 
-def extract_dateline(snippet: str) -> str | None:
+def _place_name_alts(places: list[dict[str, Any]]) -> str:
+    """Regex alternation of known place names, longest/multi-word first."""
+    names = sorted({p["name"] for p in places if p.get("name")}, key=len, reverse=True)
+    return "|".join(re.escape(n) for n in names)
+
+
+def _dateline_regex(places: list[dict[str, Any]]) -> re.Pattern:
+    tokens = "|".join(re.escape(t) for t in sorted(DATELINE_TOKENS, key=len, reverse=True))
+    places_alt = _place_name_alts(places)
+    return re.compile(
+        rf"^\s*(?:{tokens})\s+(?:{places_alt})\b[:\s]?",
+        re.IGNORECASE,
+    )
+
+
+def extract_dateline(snippet: str, places: list[dict[str, Any]] | None = None) -> str | None:
     """Extract a dateline place from the start of a snippet.
 
-    Matches patterns like "NT Reporter Panaji:", "Panaji —", "Reporter Margao:",
-    "Our Bureau Panaji —". Returns the place name or None.
+    Only a leading token from DATELINE_TOKENS followed immediately by a KNOWN
+    place name (whole word) counts, with or without a colon. Returns the place
+    name or None. A dateline alone never sets locality.
     """
     if not snippet:
         return None
-    m = DATELINE_RE.match(snippet)
+    if places is None:
+        places = load_places()
+    m = _dateline_regex(places).match(snippet)
     if not m:
         return None
-    return m.group(1)
+    # The place is the last whitespace-delimited token before the optional colon.
+    body = m.group(0)
+    # strip leading token(s): find the place portion after the dateline token
+    for t in DATELINE_TOKENS:
+        if body.lower().startswith(t.lower()):
+            rest = body[len(t):].strip()
+            break
+    else:
+        rest = body
+    rest = rest.rstrip(": ").strip()
+    # rest should be the place name (possibly multi-word). Validate it's known.
+    place_set = {p["name"] for p in places if p.get("name")}
+    # try longest known prefix match
+    for n in sorted(place_set, key=len, reverse=True):
+        if rest.lower() == n.lower():
+            return n
+    return None
 
 
-def strip_dateline(snippet: str) -> str:
+def strip_dateline(snippet: str, places: list[dict[str, Any]] | None = None) -> str:
     """Remove a leading dateline from a snippet, returning the body."""
     if not snippet:
         return snippet
-    m = DATELINE_RE.match(snippet)
+    if places is None:
+        places = load_places()
+    m = _dateline_regex(places).match(snippet)
     if not m:
         return snippet
-    return snippet[m.end():]
+    return snippet[m.end():].lstrip()
 
 
 def match_place(title: str = "", snippet: str = "", places: list[dict[str, Any]] | None = None) -> str | None:
-    """Return the place name whose name or alias appears in text (case-insensitive).
+    """Return the place name whose name or alias appears in text (whole word).
 
     The TITLE is checked first; only if no place matches the title is the
-    snippet consulted.  This keeps the article's own locality (in the title)
-    from being overridden by a longer place name mentioned only in the snippet.
-    Longest alias wins within each field to avoid short partial matches
-    (e.g. 'goa' inside 'Margao').  Returns None when nothing matches.
+    snippet consulted.  Whole-word matching: "MargaoFeast" does not match
+    "Margao".  Longest alias wins to avoid short partial matches.  Returns None
+    when nothing matches.
     """
     if places is None:
         places = load_places()
@@ -85,17 +126,15 @@ def match_place_with_dateline(
     Returns (locality, dateline_place, locality_source):
       - locality: the resolved locality name or None
       - dateline_place: the place named in the leading dateline, or None
-      - locality_source: 'title' | 'snippet' | 'none' (dateline is recorded
-        separately but never overrides title/snippet-based locality)
+      - locality_source: 'title' | 'snippet' | 'none'
 
-    A dateline (e.g. "NT Reporter Panaji:") is recorded in dateline_place but
-    is NOT used as the story locality unless the title names a place or the
-    snippet body (after the dateline) names one.
+    Order: title match, then snippet-body match (dateline removed), else
+    Goa-wide.  A dateline alone never sets locality.
     """
     if places is None:
         places = load_places()
-    dateline_place = extract_dateline(snippet)
-    snippet_body = strip_dateline(snippet) if dateline_place else snippet
+    dateline_place = extract_dateline(snippet, places)
+    snippet_body = strip_dateline(snippet, places) if dateline_place else snippet
 
     name = _match_in_text(title, places)
     if name:
@@ -107,15 +146,22 @@ def match_place_with_dateline(
 
 
 def _match_in_text(text: str, places: list[dict[str, Any]]) -> str | None:
-    low = (text or "").lower()
+    """Whole-word match of any place name/alias in text. Longest wins."""
+    if not text:
+        return None
+    low = text.lower()
     best: str | None = None
     best_len = 0
     for p in places:
         candidates = [p["name"]] + p.get("aliases", [])
         for cand in candidates:
-            if cand and cand.lower() in low and len(cand) > best_len:
-                best = p["name"]
-                best_len = len(cand)
+            if not cand:
+                continue
+            # whole-word match, case-insensitive
+            if re.search(rf"\b{re.escape(cand)}\b", low, re.IGNORECASE):
+                if len(cand) > best_len:
+                    best = p["name"]
+                    best_len = len(cand)
     return best
 
 
