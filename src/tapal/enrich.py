@@ -39,20 +39,34 @@ SUMMARY_EXAMPLES = [
 ]
 
 
-def _classify_prompt(title: str, snippet: str) -> str:
+def _classify_messages(title: str, snippet: str) -> list[dict]:
+    """Build chat messages with few-shot examples as real user/assistant turns."""
     s = (snippet or "")[:300]
-    examples = "\n".join(
-        f"TITLE: {t}\nSNIPPET: {sn}\nLABEL: {c}" for t, sn, c in CLASSIFY_EXAMPLES
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Classify the Goa news headline into exactly one category. "
+                f"Allowed categories: {', '.join(CATEGORIES)}. "
+                "Answer with exactly one category word, lowercase, no punctuation."
+            ),
+        }
+    ]
+    for t, sn, c in CLASSIFY_EXAMPLES:
+        messages.append(
+            {
+                "role": "user",
+                "content": f"TITLE: {t}\nSNIPPET: {sn}\nLABEL:",
+            }
+        )
+        messages.append({"role": "assistant", "content": c})
+    messages.append(
+        {
+            "role": "user",
+            "content": f"TITLE: {title}\nSNIPPET: {s}\nLABEL:",
+        }
     )
-    return (
-        "Classify the Goa news headline into exactly one category.\n"
-        f"Allowed categories: {', '.join(CATEGORIES)}.\n"
-        "Answer with exactly one word from the list, lowercase, no punctuation.\n"
-        f"{examples}\n"
-        f"TITLE: {title}\n"
-        f"SNIPPET: {s}\n"
-        "LABEL:"
-    )
+    return messages
 
 
 def _summary_prompt(title: str, source: str, snippet: str) -> str:
@@ -72,77 +86,101 @@ def _summary_prompt(title: str, source: str, snippet: str) -> str:
     )
 
 
-def _parse_label(text: str, categories: list[str] | None = None) -> str | None:
-    """Parse a model output into a single category label.
+def _strip_label(text: str) -> str:
+    """Strip surrounding punctuation and quotes from a candidate label."""
+    return text.strip().strip('"\'.,:;()[]{}').strip()
 
-    Tolerant: lowercase, strips punctuation/quotes, accepts "Category: crime",
-    "crime.", "**crime**", and a sentence containing exactly one allowed label.
-    Takes the first allowed word found; rejects if two different labels appear.
-    Returns the category or None if unparsable.
+
+def _parse_label_constrained(text: str, categories: list[str] | None = None) -> str | None:
+    """Parse a model output into a single category label (strict).
+
+    Rules:
+      * lowercase, strip punctuation/quotes;
+      * reject output longer than 5 words;
+      * reject output containing 3 or more allowed labels (an echo of the
+        instruction);
+      * accept an exact single allowed label.
+    Returns the category or None if unparsable / rejected.
     """
     if not text:
         return None
     if categories is None:
         categories = CATEGORIES
     cat_set = set(categories)
-    # Normalize: replace non-alphanumeric (except underscore) with spaces,
-    # then split.  Underscores are kept so "govt_scheme" stays intact.
-    normalized = re.sub(r"[^a-z0-9_\s]", " ", text.lower())
-    words = normalized.split()
+    cleaned = _strip_label(text).lower()
+    if not cleaned:
+        return None
+    words = cleaned.split()
+    if len(words) > 5:
+        return None  # too long to be a single label
     found = [w for w in words if w in cat_set]
     if not found:
         return None
     unique = set(found)
     if len(unique) > 1:
-        return None  # ambiguous: two different labels
+        return None  # ambiguous: echoes multiple labels
     return unique.pop()
+
+
+def _message_text(message) -> str:
+    """Return the message text, preferring ``content`` and falling back to
+    ``reasoning_content`` for reasoning models that emit no ``content``."""
+    content = getattr(message, "content", None) or ""
+    reasoning = getattr(message, "reasoning_content", None) or ""
+    return content.strip() or reasoning.strip()
+
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "category": {
+            "type": "string",
+            "enum": list(CATEGORIES),
+        }
+    },
+    "required": ["category"],
+    "additionalProperties": False,
+}
 
 
 def _label_category(title: str, snippet: str) -> tuple[str, str, int]:
     """Return (category, tag_source, per_article_retries).
 
-    LLM single-label classification with tolerant parsing; anything unusable
-    falls back to rules.
+    LLM single-label classification with a constrained JSON-schema output.
+    Anything unusable (empty, too long, ambiguous, echo) falls back to rules.
     """
     retries = 0
-    prompt = _classify_prompt(title, snippet)
-    messages = [
-        {"role": "system", "content": "You classify Goa news headlines into one category word."},
-        {"role": "user", "content": prompt},
-    ]
+    messages = _classify_messages(title, snippet)
     text = ""
     try:
-        text = chat_completion(messages, role="enrich", temperature=0, max_tokens=16)
+        text = chat_completion(
+            messages,
+            role="enrich",
+            response_format=SCHEMA,
+            temperature=0,
+            max_tokens=16,
+        )
     except Exception as exc:  # noqa: BLE001
         logger.warning("LLM classify call failed: %s", exc)
         text = ""
-    label = _parse_label(text)
+    label = _parse_label_constrained(text)
     if label is None:
         retries += 1
         try:
-            text = chat_completion(messages, role="enrich", temperature=0, max_tokens=16)
+            text = chat_completion(
+                messages,
+                role="enrich",
+                response_format=SCHEMA,
+                temperature=0,
+                max_tokens=16,
+            )
         except Exception as exc:  # noqa: BLE001
             logger.warning("LLM classify retry failed: %s", exc)
             text = ""
-        label = _parse_label(text)
+        label = _parse_label_constrained(text)
     if label is not None:
         return label, "llm", retries
     return classify(title, snippet), "rules", retries
-
-
-def _call_llm(messages: list[dict], model: str, temperature: float, max_tokens: int) -> str:
-    """Call litellm.completion directly with a given model; return text or raise."""
-    kwargs = dict(
-        model=model,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        api_base=OLLAMA_API_BASE,
-        api_key=None,
-        timeout=LLM_TIMEOUT,
-    )
-    resp = litellm.completion(**kwargs)
-    return _extract_text(resp.choices[0].message)
 
 
 def _extract_text(message) -> str:
@@ -223,18 +261,23 @@ def enrich_rows(articles: list[dict], retry_rules: bool = False) -> list[dict[st
     return enriched
 
 
-def enrich(db_path: str | None = None, retry_rules: bool = False) -> int:
-    """Enrich articles: upgrade rule-based tags via single-label LLM classification.
+def enrich(db_path: str | None = None, retry_rules: bool = False, force: bool = False) -> int:
+    """Enrich articles via single-label LLM classification (ENRICH_MODEL only).
 
     Default: rows with tag_source IS NULL OR tag_source='rules'.
     --retry-rules: rows with tag_source='rules'.
+    --force: all rows regardless of tag_source.
     """
     from tapal.config import db_path as _db_path
 
     db_path = db_path or _db_path()
     conn = connect(db_path)
     try:
-        if retry_rules:
+        if force:
+            rows = conn.execute(
+                "SELECT id, title, snippet, source, category, tag_source FROM articles"
+            ).fetchall()
+        elif retry_rules:
             rows = conn.execute(
                 "SELECT id, title, snippet, source, category, tag_source FROM articles WHERE tag_source = 'rules'"
             ).fetchall()
@@ -282,16 +325,23 @@ def enrich(db_path: str | None = None, retry_rules: bool = False) -> int:
     return len(enriched)
 
 
-def eval_tagger(db_path: str | None = None) -> str:
-    """Compare the LLM single-label classifier vs keyword rules on the DB.
+def eval_tagger(db_path: str | None = None, gold_path: str | None = None) -> str:
+    """Compare the LLM single-label classifier vs keyword rules.
 
-    Evaluates ONLY articles where the LLM returned a valid label (never reports
-    rule-vs-rule agreement). Returns a report string: total, LLM valid, LLM
-    failed (with %), agreement among valid ones, confusion table, and up to
-    10 disagreement examples (title, rules label, llm label).
+    With ``gold_path``: evaluates only gold-labeled rows against the gold
+    labels (never uses rules as ground truth). Prints per-method accuracy and
+    per-class precision/recall for rules, LLM (ENRICH_MODEL), plus gold_place
+    accuracy for the locality matcher.
+
+    Without ``gold_path``: evaluates on the DB, reporting LLM valid/failed and
+    agreement among valid LLM labels (never rule-vs-rule agreement).
     """
     from tapal.config import db_path as _db_path
     from tapal.store import connect
+    from tapal.places import load_places, match_place
+
+    if gold_path:
+        return _eval_tagger_gold(gold_path)
 
     db_path = db_path or _db_path()
     conn = connect(db_path)
@@ -343,6 +393,81 @@ def eval_tagger(db_path: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def _prf(golds: list[str], preds: list[str], labels: list[str]) -> dict[str, dict[str, float]]:
+    """Per-class precision/recall/f1 for predictions vs gold labels."""
+    out: dict[str, dict[str, float]] = {}
+    for lab in labels:
+        tp = sum(1 for g, p in zip(golds, preds) if g == lab and p == lab)
+        fp = sum(1 for g, p in zip(golds, preds) if g != lab and p == lab)
+        fn = sum(1 for g, p in zip(golds, preds) if g == lab and p != lab)
+        prec = tp / (tp + fp) if (tp + fp) else 0.0
+        rec = tp / (tp + fn) if (tp + fn) else 0.0
+        f1 = 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0
+        out[lab] = {"precision": prec, "recall": rec, "f1": f1, "support": fn + tp}
+    return out
+
+
+def _eval_tagger_gold(gold_path: str) -> str:
+    """Evaluate rules and LLM against a gold-labeled CSV."""
+    from tapal.store import load_gold
+
+    rows = load_gold(gold_path)
+    labeled = [r for r in rows if (r.get("gold_category") or "").strip()]
+    if not labeled:
+        return f"eval-tagger (gold): no labeled rows in {gold_path}"
+
+    places = load_places()
+    labels = sorted(set(CATEGORIES))
+
+    golds: list[str] = []
+    rules_preds: list[str] = []
+    llm_preds: list[str] = []
+    place_golds: list[str] = []
+    place_preds: list[str] = []
+    place_evaluated = 0
+
+    for r in labeled:
+        title = r.get("title") or ""
+        snippet = r.get("snippet") or ""
+        gold_cat = (r.get("gold_category") or "").strip()
+        golds.append(gold_cat)
+        rules_preds.append(classify(title, snippet))
+        cat_llm, _tag, _retries = _label_category(title, snippet)
+        llm_preds.append(cat_llm)
+
+        place_gold = (r.get("gold_place") or "").strip()
+        if place_gold:
+            place_golds.append(place_gold)
+            place_pred = match_place(title, snippet, places)
+            place_preds.append(place_pred or "none")
+            place_evaluated += 1
+
+    n = len(labeled)
+    rules_acc = sum(1 for g, p in zip(golds, rules_preds) if g == p) / n
+    llm_acc = sum(1 for g, p in zip(golds, llm_preds) if g == p) / n
+
+    lines = [
+        f"eval-tagger (gold): {n} labeled rows from {gold_path}",
+        f"rules accuracy: {rules_acc*100:.1f}%",
+        f"LLM ({ENRICH_MODEL}) accuracy: {llm_acc*100:.1f}%",
+    ]
+    lines.append("")
+    lines.append("Per-class precision/recall/f1 (rules vs gold):")
+    for lab, m in _prf(golds, rules_preds, labels).items():
+        lines.append(f"  {lab}: P={m['precision']*100:.1f} R={m['recall']*100:.1f} F1={m['f1']*100:.1f} support={m['support']}")
+    lines.append("")
+    lines.append("Per-class precision/recall/f1 (LLM vs gold):")
+    for lab, m in _prf(golds, llm_preds, labels).items():
+        lines.append(f"  {lab}: P={m['precision']*100:.1f} R={m['recall']*100:.1f} F1={m['f1']*100:.1f} support={m['support']}")
+    lines.append("")
+    if place_evaluated:
+        place_acc = sum(1 for g, p in zip(place_golds, place_preds) if g == p) / place_evaluated
+        lines.append(f"locality matcher gold_place accuracy: {place_acc*100:.1f}% ({place_evaluated} rows with gold_place)")
+    else:
+        lines.append("locality matcher gold_place accuracy: N/A (no rows with gold_place)")
+    return "\n".join(lines)
+
+
 def _raise_if_no_valid_llm(report: str) -> str:
     """Exit non-zero when eval-tagger found no valid LLM labels."""
     if "no valid LLM labels, agreement undefined" in report:
@@ -377,23 +502,22 @@ def debug_tag(db_path: str | None = None, n: int = 10) -> str:
     valid = 0
     total = len(rows)
     for rid, title, snippet in rows:
-        prompt = _classify_prompt(title, snippet)
-        messages = [
-            {"role": "system", "content": "You classify Goa news headlines into one category word."},
-            {"role": "user", "content": prompt},
-        ]
+        messages = _classify_messages(title, snippet)
+        prompt_text = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in messages)
         text = ""
         try:
-            text = chat_completion(messages, role="enrich", temperature=0, max_tokens=16)
+            text = chat_completion(
+                messages, role="enrich", response_format=SCHEMA, temperature=0, max_tokens=16
+            )
         except Exception as exc:  # noqa: BLE001
             text = f"<ERROR: {exc}>"
-        label = _parse_label(text)
+        label = _parse_label_constrained(text)
         status = label if label is not None else "PARSE-FAIL"
         if label is not None:
             valid += 1
         lines.append("")
         lines.append(f"--- article id={rid}: {title[:80]}")
-        lines.append(f"PROMPT:\n{prompt}")
+        lines.append(f"PROMPT:\n{prompt_text}")
         lines.append(f"RAW OUTPUT (repr): {text!r}")
         lines.append(f"PARSED LABEL: {status}")
 
@@ -435,16 +559,18 @@ def _compare_installed_models(rows: list[tuple]) -> list[tuple[str, int, int]]:
     for model in model_names[:2]:
         valid = 0
         for rid, title, snippet in rows:
-            prompt = _classify_prompt(title, snippet)
-            messages = [
-                {"role": "system", "content": "You classify Goa news headlines into one category word."},
-                {"role": "user", "content": prompt},
-            ]
+            messages = _classify_messages(title, snippet)
             try:
-                text = _call_llm(messages, model, temperature=0, max_tokens=16)
+                text = chat_completion(
+                    messages,
+                    role="enrich",
+                    response_format=SCHEMA,
+                    temperature=0,
+                    max_tokens=16,
+                )
             except Exception:  # noqa: BLE001
                 text = ""
-            if _parse_label(text) is not None:
+            if _parse_label_constrained(text) is not None:
                 valid += 1
         results.append((model, valid, len(rows)))
     return results

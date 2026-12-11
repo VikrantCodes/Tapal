@@ -69,6 +69,7 @@ def chat_completion(
     messages: list[dict],
     role: str = "enrich",
     json_mode: bool = False,
+    response_format: dict | None = None,
     temperature: float | None = None,
     max_tokens: int = 500,
     retries: int = 2,
@@ -78,9 +79,13 @@ def chat_completion(
     Model is chosen by role (enrich/router/answer) from env config. On failure
     retries with backoff, then one retry on FALLBACK_MODEL. Think blocks are
     stripped and JSON is extracted tolerantly.
+
+    ``response_format`` is forwarded to the provider (e.g. a JSON Schema for
+    Ollama's ``format`` field). LiteLLM forwards it; if a provider rejects it,
+    the call raises and the caller can fall back to calling Ollama directly.
     """
     if temperature is None:
-        temperature = 0.1 if json_mode else 0.3
+        temperature = 0.1 if json_mode or response_format else 0.3
     primary = _role_model(role)
     models = [primary, FALLBACK_MODEL] if FALLBACK_MODEL != primary else [primary]
     last_error: Exception | None = None
@@ -98,7 +103,9 @@ def chat_completion(
                     api_key=_api_key_for(model),
                     timeout=LLM_TIMEOUT,
                 )
-                if json_mode:
+                if response_format is not None:
+                    kwargs["response_format"] = response_format
+                elif json_mode:
                     kwargs["format"] = "json"
                 resp = litellm.completion(**kwargs)
                 text = _extract_text(resp.choices[0].message)

@@ -35,9 +35,9 @@ def scrape(limit: int = 10):
 
 @app.command()
 def index():
-    """Rebuild the Chroma vector collection from SQLite."""
-    indexed, count = tapal_index.rebuild()
-    typer.echo(f"indexed {indexed} documents; collection count {count}")
+    """Rebuild the Chroma vector collection from SQLite (cosine space)."""
+    indexed, count, metric = tapal_index.rebuild()
+    typer.echo(f"indexed {indexed} documents; collection count {count}; metric {metric}")
 
 
 @app.command()
@@ -94,19 +94,46 @@ def search(
 
 
 @app.command()
-def enrich(retry_rules: bool = False):
+def calibrate_rag(
+    probes: str = typer.Option("data/rag_probes.json", "--probes", help="Path to rag probes JSON."),
+    demo: str = typer.Option("data/sample_articles.csv", "--demo", help="Path to demo CSV."),
+    top_k: int = typer.Option(10, "--top-k", help="Top-K hits per probe."),
+):
+    """Calibrate RAG_MAX_DISTANCE using demo data and probe queries."""
+    from tapal import index as tapal_index
+    typer.echo(tapal_index.calibrate_rag(probes_path=probes, demo_csv=demo, top_k=top_k))
+
+
+@app.command()
+def enrich(
+    retry_rules: bool = typer.Option(False, "--retry-rules", help="Re-tag rows whose tag_source is 'rules'."),
+    force: bool = typer.Option(False, "--force", help="Re-tag all rows regardless of tag_source."),
+):
     """Tag stored articles via single-label LLM classification (ENRICH_MODEL only)."""
-    n = run_enrich(retry_rules=retry_rules)
+    n = run_enrich(retry_rules=retry_rules, force=force)
     typer.echo(f"enriched {n} articles")
 
 
 @app.command()
-def eval_tagger():
-    """Compare the LLM single-label classifier vs keyword rules on the DB."""
+def eval_tagger(
+    gold: str = typer.Option(None, "--gold", help="Path to gold CSV (from tapal export-gold) for accuracy evaluation."),
+):
+    """Compare the LLM single-label classifier vs keyword rules on the DB (or on a gold set)."""
     from tapal.enrich import eval_tagger as _eval, _raise_if_no_valid_llm
-    report = _eval()
+    report = _eval(gold_path=gold)
     typer.echo(report)
     _raise_if_no_valid_llm(report)
+
+
+@app.command()
+def export_gold(
+    n: int = typer.Option(120, "--n", help="Approximate number of rows to sample."),
+    out: str = typer.Option(None, "--out", help="Output CSV path (default .cache/gold.csv)."),
+):
+    """Export a stratified random sample of articles to a gold CSV for manual labeling."""
+    from tapal.store import export_gold as _export_gold
+    path = _export_gold(n=n, out_path=out)
+    typer.echo(f"exported {n}-row stratified sample to {path}")
 
 
 @app.command()
@@ -126,6 +153,7 @@ def ask(q: str):
         typer.echo("Notice: no LLM reachable — Ask uses keyword routing only; SQL generation needs an LLM.")
     r = router.route(q)
     typer.echo(f"route: {r}")
+    sql_returned_rows = False
     if r in ("sql", "both"):
         try:
             sql, params, path = sqlqa.generate_sql(q)
@@ -133,6 +161,7 @@ def ask(q: str):
             typer.echo(sql)
             columns, rows = sqlqa.run_sql(sql, params)
             if rows:
+                sql_returned_rows = True
                 for row in rows[:20]:
                     typer.echo(dict(zip(columns, row)))
             else:
@@ -166,7 +195,7 @@ def ask(q: str):
             typer.echo(f"SQL path failed: {exc}")
     if r in ("rag", "both"):
         try:
-            results = index.search(q)
+            results = index.search(q, allow_fallback=not sql_returned_rows)
             if not results:
                 typer.echo("no relevant articles")
             else:

@@ -92,6 +92,28 @@ def test_enrich_empty():
     assert enrich.enrich_rows([]) == []
 
 
+def test_enrich_echo_string_is_failure(monkeypatch):
+    """The exact instruction-echo string must be rejected (too long)."""
+    echo = "We need to classify the given headline snippet into one of the allowed categories: crime"
+    monkeypatch.setattr(enrich, "chat_completion", FakeLLM([echo, echo]))
+    out = enrich.enrich_rows([_article(1, "Theft in Margao", "A theft occurred.")])
+    assert len(out) == 1
+    assert out[0]["tag_source"] == "rules"
+    assert out[0]["category"] == "crime"  # rules classify "theft" -> crime
+
+
+def test_enrich_too_long_rejected(monkeypatch):
+    monkeypatch.setattr(enrich, "chat_completion", FakeLLM(["this is a six word label here"]))
+    out = enrich.enrich_rows([_article(1, "Theft in Margao", "A theft occurred.")])
+    assert out[0]["tag_source"] == "rules"
+
+
+def test_enrich_three_labels_rejected(monkeypatch):
+    monkeypatch.setattr(enrich, "chat_completion", FakeLLM(["crime accident civic"]))
+    out = enrich.enrich_rows([_article(1, "Theft in Margao", "A theft occurred.")])
+    assert out[0]["tag_source"] == "rules"
+
+
 def test_enrich_llm_rows_not_zero_when_fake_llm_valid(monkeypatch):
     monkeypatch.setattr(
         enrich,
