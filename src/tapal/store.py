@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import os
+import random
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -11,7 +14,6 @@ from typing import Any
 import pandas as pd
 from bs4 import BeautifulSoup
 from difflib import SequenceMatcher
-
 from tapal.classify_rules import classify
 from tapal.config import db_path as config_db_path
 from tapal.places import load_places, match_place, match_place_with_dateline, place_by_name
@@ -354,3 +356,63 @@ def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> in
         return updated
     finally:
         conn.close()
+
+
+def export_gold(db_path: str | None = None, n: int = 120, out_path: str | None = None) -> str:
+    """Export a stratified random sample of articles to a gold CSV for manual labeling.
+
+    Stratified by category so rare categories are represented. Columns:
+    id, title, snippet, gold_category (blank), gold_place (blank).
+    Returns the path written.
+    """
+    import csv
+
+    db_path = db_path or config_db_path()
+    out_path = out_path or os.path.join(os.path.dirname(os.path.abspath(db_path)), "gold.csv")
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, title, snippet, category FROM articles WHERE title IS NOT NULL AND snippet IS NOT NULL"
+        ).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        # Still write an empty header so downstream steps have a file.
+        with open(out_path, "w", newline="", encoding="utf-8") as fh:
+            csv.writer(fh).writerow(["id", "title", "snippet", "gold_category", "gold_place"])
+        return out_path
+
+    # Stratify by category (draw proportionally, min 1 per present category).
+    by_cat: dict[str, list[tuple]] = {}
+    for rid, title, snippet, cat in rows:
+        by_cat.setdefault(cat or "other", []).append((rid, title, snippet, cat))
+
+    total = len(rows)
+    chosen: list[tuple] = []
+    for cat, items in by_cat.items():
+        k = max(1, round(len(items) / total * n))
+        k = min(k, len(items))
+        chosen.extend(random.sample(items, k))
+    # Cap at n if stratification overshot.
+    if len(chosen) > n:
+        chosen = random.sample(chosen, n)
+    chosen.sort(key=lambda r: r[0])
+
+    with open(out_path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["id", "title", "snippet", "gold_category", "gold_place"])
+        for rid, title, snippet, _cat in chosen:
+            w.writerow([rid, title or "", snippet or "", "", ""])
+    return out_path
+
+
+def load_gold(path: str) -> list[dict[str, str]]:
+    """Load gold CSV rows; returns list of dicts with id/title/snippet/gold_category/gold_place."""
+    import csv
+
+    rows: list[dict[str, str]] = []
+    with open(path, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            rows.append(r)
+    return rows
+
