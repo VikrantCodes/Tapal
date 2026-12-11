@@ -39,7 +39,7 @@ def _make_results():
             "published": "2026-12-04 00:00:00",
             "link": "https://example.in/cricket",
         },
-        "distance": 0.9,  # above threshold -> dropped
+        "distance": 0.9,  # above RAG_LOOSE -> dropped
     }
     return {
         "ids": [[quepem["id"], unrelated["id"]]],
@@ -58,6 +58,83 @@ def test_search_returns_quepem_not_unrelated(monkeypatch):
     quepem = next(r for r in results if r["id"] == "42")
     assert quepem["metadata"]["title"] == "Quepem water supply scheme"
     assert quepem["distance"] == 0.2
+
+
+def test_search_debug_shows_strict_loose(monkeypatch):
+    monkeypatch.setattr(index, "get_collection", lambda: FakeCollection(_make_results()))
+    res = index.search_debug("water supply Quepem", top_k=5)
+    assert "strict" in res and "loose" in res
+    assert res["embedder"] == "chromadb/default"
+    assert len(res["hits"]) == 2
+    # Both hits returned, even the one above strict
+    distances = [h["distance"] for h in res["hits"]]
+    assert 0.2 in distances
+    assert 0.9 in distances
+    accepted = [h for h in res["hits"] if h.get("accepted")]
+    assert len(accepted) == 1  # the 0.2 distance hit (within strict)
+
+
+def test_search_liquor_racket_returns_article(monkeypatch):
+    """Probe: 'liquor racket' returns the Liquor racket article."""
+    racket = {
+        "id": "7",
+        "document": "Liquor racket: Yuri blames CM, seeks suspension of officers",
+        "metadata": {
+            "title": "Liquor racket: Yuri blames CM, seeks suspension of officers",
+            "locality": "Goa-wide",
+            "source": "Times of India Goa",
+            "published": "2026-12-10 00:00:00",
+            "link": "https://example.in/liquor-racket",
+        },
+        "distance": 0.3,  # within RAG_STRICT
+    }
+    unrelated = {
+        "id": "8",
+        "document": "Cricket match held in Margao",
+        "metadata": {
+            "title": "Margao cricket match",
+            "locality": "Margao",
+            "source": "TOI Goa",
+            "published": "2026-12-04 00:00:00",
+            "link": "https://example.in/cricket",
+        },
+        "distance": 0.9,  # above RAG_LOOSE
+    }
+    monkeypatch.setattr(index, "get_collection", lambda: FakeCollection({
+        "ids": [[racket["id"], unrelated["id"]]],
+        "documents": [[racket["document"], unrelated["document"]]],
+        "metadatas": [[racket["metadata"], unrelated["metadata"]]],
+        "distances": [[racket["distance"], unrelated["distance"]]],
+    }))
+    results = index.search("liquor racket", top_k=5)
+    ids = [r["id"] for r in results]
+    assert "7" in ids, ids
+    assert "8" not in ids, ids
+    assert results[0]["metadata"]["title"].startswith("Liquor racket")
+
+
+def test_search_no_match_returns_nothing(monkeypatch):
+    """A query with no relevant hit returns an empty list (not a fallback)."""
+    unrelated = {
+        "id": "8",
+        "document": "Cricket match held in Margao",
+        "metadata": {
+            "title": "Margao cricket match",
+            "locality": "Margao",
+            "source": "TOI Goa",
+            "published": "2026-12-04 00:00:00",
+            "link": "https://example.in/cricket",
+        },
+        "distance": 0.9,  # above RAG_LOOSE, no content-word match either
+    }
+    monkeypatch.setattr(index, "get_collection", lambda: FakeCollection({
+        "ids": [[unrelated["id"]]],
+        "documents": [[unrelated["document"]]],
+        "metadatas": [[unrelated["metadata"]]],
+        "distances": [[unrelated["distance"]]],
+    }))
+    results = index.search("zzz quantum gravity unicorn", top_k=5)
+    assert results == []
 
 
 def test_search_empty_collection_falls_back(monkeypatch):
@@ -84,20 +161,6 @@ def test_search_chroma_failure_falls_back(monkeypatch):
     assert results == []
 
 
-def test_search_debug_shows_all_distances(monkeypatch):
-    monkeypatch.setattr(index, "get_collection", lambda: FakeCollection(_make_results()))
-    res = index.search_debug("water supply Quepem", top_k=5)
-    assert res["threshold"] == index.RAG_MAX_DISTANCE
-    assert res["embedder"] == "chromadb/default"
-    assert len(res["hits"]) == 2
-    # Both hits returned, even the one above threshold
-    distances = [h["distance"] for h in res["hits"]]
-    assert 0.2 in distances
-    assert 0.9 in distances
-    above = [h for h in res["hits"] if h.get("above_threshold")]
-    assert len(above) == 1  # the 0.9 distance hit
-
-
 def test_hybrid_keyword_fallback_when_vector_all_above_threshold(monkeypatch, tmp_path):
     # All vector hits are above threshold -> keyword fallback should kick in
     class HighDistCol:
@@ -112,7 +175,7 @@ def test_hybrid_keyword_fallback_when_vector_all_above_threshold(monkeypatch, tm
                     {"title": "Panaji crime", "locality": "Panaji", "source": "X", "published": "2026-12-05"},
                     {"title": "Margao traffic", "locality": "Margao", "source": "Y", "published": "2026-12-04"},
                 ]],
-                "distances": [[0.95, 0.96]],  # both above 0.7 threshold
+                "distances": [[0.95, 0.96]],  # both above RAG_LOOSE
             }
 
     monkeypatch.setattr(index, "get_collection", lambda: HighDistCol())

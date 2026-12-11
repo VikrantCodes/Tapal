@@ -13,7 +13,7 @@ from typing import Any
 
 import chromadb
 
-from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE, RAG_MAX_DISTANCE
+from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE, RAG_LOOSE, RAG_STRICT
 
 logger = logging.getLogger("tapal.index")
 
@@ -177,14 +177,24 @@ def _keyword_fallback(query: str, top_k: int, db_path: str | None = None) -> lis
     return [item for _count, _id, item in scored[:top_k]]
 
 
+def _query_content_words(query: str) -> list[str]:
+    """Content words of a query (stopwords removed), for whole-word matching."""
+    return [w for w in re.findall(r"[a-zA-Z0-9]+", query.lower()) if w not in _STOPWORDS]
+
+
 def search(query: str, top_k: int = 5, db_path: str | None = None,
            allow_fallback: bool = True) -> list[dict]:
-    """Semantic search with distance threshold, then hybrid keyword fallback.
+    """Semantic search with strict/loose distance acceptance, then keyword fallback.
 
-    Vector hits above RAG_MAX_DISTANCE are dropped. If zero vector hits remain
-    and ``allow_fallback`` is true, a keyword search (content words only) is
-    tried; each hit is labelled with its source ("vector" or "keyword"). Never
-    raises.
+    A vector hit is accepted if:
+      * cosine distance <= RAG_STRICT, OR
+      * distance <= RAG_LOOSE AND at least one content word of the query appears
+        as a whole word in the hit's title/snippet (hybrid vector + keyword).
+
+    Accepted hits are labelled ``vector``.  If none are accepted and
+    ``allow_fallback`` is true, a whole-word keyword search over title/snippet is
+    tried; those hits are labelled ``keyword``.  Otherwise returns an empty list
+    (caller reports "no relevant articles").  Never raises.
     """
     top_k = max(1, min(top_k, 20))
     try:
@@ -197,6 +207,7 @@ def search(query: str, top_k: int = 5, db_path: str | None = None,
     if count == 0:
         return _keyword_fallback(query, top_k, db_path) if allow_fallback else []
 
+    query_words = _query_content_words(query)
     embeddings = _embed([query]) if EMBED_PROVIDER == "ollama" else None
     try:
         if embeddings:
@@ -214,7 +225,14 @@ def search(query: str, top_k: int = 5, db_path: str | None = None,
     dists = res.get("distances", [[]])[0]
     for i in range(len(ids)):
         dist = dists[i]
-        if dist is not None and dist > RAG_MAX_DISTANCE:
+        accepted = False
+        if dist is not None and dist <= RAG_STRICT:
+            accepted = True
+        elif dist is not None and dist <= RAG_LOOSE and query_words:
+            text = f"{(metas[i] or {}).get('title') or ''} {docs[i] or ''}"
+            if _whole_word_count(text, query_words) >= 1:
+                accepted = True
+        if not accepted:
             continue
         out.append({
             "id": ids[i],
@@ -225,25 +243,25 @@ def search(query: str, top_k: int = 5, db_path: str | None = None,
         })
     if out:
         return out
-    # Hybrid fallback: no vector hits passed the threshold -> keyword search.
+    # Hybrid fallback: no vector hits passed strict/loose -> keyword search.
     return _keyword_fallback(query, top_k, db_path) if allow_fallback else []
 
 
 def search_debug(query: str, top_k: int = 5) -> dict:
     """Debug search: return top 5 hits with RAW distances (even above threshold),
-    plus the threshold, embedder name, and metric name. Used to calibrate
-    RAG_MAX_DISTANCE.
+    plus both thresholds, embedder name, and metric name.
 
     Chroma's embedding space distance depends on the metric: cosine distance
-    ranges 0..2 (lower = more similar).  Calibrate RAG_MAX_DISTANCE by
-    inspecting the distances printed here: lower = stricter, higher = looser.
+    ranges 0..2 (lower = more similar).  Inspect the distances printed here to
+    judge RAG_STRICT / RAG_LOOSE: lower = stricter, higher = looser.
     """
     top_k = max(1, min(top_k, 20))
     embedder = "ollama/nomic-embed-text" if EMBED_PROVIDER == "ollama" else "chromadb/default"
     result: dict = {
         "query": query,
         "top_k": top_k,
-        "threshold": RAG_MAX_DISTANCE,
+        "strict": RAG_STRICT,
+        "loose": RAG_LOOSE,
         "embedder": embedder,
         "metric": collection_metric_name(),
         "hits": [],
@@ -278,12 +296,19 @@ def search_debug(query: str, top_k: int = 5) -> dict:
     dists = res.get("distances", [[]])[0]
     for i in range(len(ids)):
         dist = dists[i]
+        accepted = False
+        if dist is not None and dist <= RAG_STRICT:
+            accepted = True
+        elif dist is not None and dist <= RAG_LOOSE and _query_content_words(query):
+            text = f"{(metas[i] or {}).get('title') or ''} {docs[i] or ''}"
+            if _whole_word_count(text, _query_content_words(query)) >= 1:
+                accepted = True
         result["hits"].append({
             "id": ids[i],
             "document": docs[i],
             "metadata": metas[i],
             "distance": dist,
-            "above_threshold": dist is not None and dist > RAG_MAX_DISTANCE,
+            "accepted": accepted,
         })
     return result
 
@@ -343,8 +368,8 @@ def rebuild(db_path: str | None = None) -> tuple[int, int, str]:
     return total, final_count, collection_metric_name()
 
 
-def _write_rag_max_distance(value: float) -> None:
-    """Persist the suggested RAG_MAX_DISTANCE into src/tapal/config.py."""
+def _write_rag_strict(value: float) -> None:
+    """Persist the suggested RAG_STRICT into src/tapal/config.py."""
     import os
 
     config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
@@ -352,9 +377,9 @@ def _write_rag_max_distance(value: float) -> None:
         content = fh.read()
     import re
 
-    new_line = f"RAG_MAX_DISTANCE = {value:.6f}  # calibrated via tapal calibrate-rag"
+    new_line = f"RAG_STRICT = {value:.6f}  # suggested via tapal calibrate-rag"
     content, n = re.subn(
-        r"^RAG_MAX_DISTANCE = .*$",
+        r"^RAG_STRICT = .*$",
         new_line,
         content,
         flags=re.M,
@@ -367,12 +392,13 @@ def _write_rag_max_distance(value: float) -> None:
 
 def calibrate_rag(probes_path: str = "data/rag_probes.json", demo_csv: str = "data/sample_articles.csv",
                   top_k: int = 10) -> str:
-    """Calibrate RAG_MAX_DISTANCE using demo data and probe queries.
+    """Probe RAG distances using demo data and probe queries.
 
     Indexes the synthetic demo data into a *temporary* Chroma collection
     (cosine space), runs each probe, and prints the expected-hit distance and
-    best-wrong-hit distance per probe.  Suggests a threshold between the two
-    groups and writes it to config.py as RAG_MAX_DISTANCE.
+    best-wrong-hit distance per probe.  Suggests RAG_STRICT between the two
+    groups and writes it to config.py.  Both thresholds (RAG_STRICT, RAG_LOOSE)
+    live in config.py; this tool only refines RAG_STRICT.
     """
     import csv
     import json
@@ -435,14 +461,14 @@ def calibrate_rag(probes_path: str = "data/rag_probes.json", demo_csv: str = "da
     elif wrong_dists:
         suggested = min(wrong_dists) * 0.75
     else:
-        suggested = RAG_MAX_DISTANCE
+        suggested = RAG_STRICT
 
     lines.append("")
     lines.append(f"max expected distance: {max(expected_dists):.4f}" if expected_dists else "max expected distance: N/A")
     lines.append(f"min wrong distance: {min(wrong_dists):.4f}" if wrong_dists else "min wrong distance: N/A")
-    lines.append(f"suggested RAG_MAX_DISTANCE: {suggested:.4f}")
-    lines.append(f"current RAG_MAX_DISTANCE: {RAG_MAX_DISTANCE}")
-    _write_rag_max_distance(suggested)
-    lines.append(f"updated config.py RAG_MAX_DISTANCE to {suggested:.4f}")
+    lines.append(f"suggested RAG_STRICT: {suggested:.4f}")
+    lines.append(f"current RAG_STRICT: {RAG_STRICT}  (RAG_LOOSE: {RAG_LOOSE})")
+    _write_rag_strict(suggested)
+    lines.append(f"updated config.py RAG_STRICT to {suggested:.4f}")
     return "\n".join(lines)
 
