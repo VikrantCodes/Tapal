@@ -27,7 +27,7 @@ EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "default")  # default | ollama
 # Chroma default = L2 distance on normalized vectors (range 0..2).
 # Calibrate with `tapal search "<text>" --debug` and inspect printed distances.
 # ~0.7 corresponds to cosine similarity of about 0.75 on normalized vectors.
-RAG_MAX_DISTANCE = float(os.getenv("RAG_MAX_DISTANCE", "0.7"))
+RAG_MAX_DISTANCE = 0.460763  # calibrated via tapal calibrate-rag
 
 # --- Paths -----------------------------------------------------------------
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
