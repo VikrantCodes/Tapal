@@ -216,7 +216,7 @@ def test_unusable_vector_index_is_rebuilt(tmp_path, monkeypatch):
         index._reset_collection()
 
 
-def test_map_pulse_frames_only_when_selected():
+def test_the_pulse_trace_appears_only_for_a_selected_place():
     from tapal.mapview import goa_map_figure
 
     places = {"Panaji": (15.49, 73.82)}
@@ -227,14 +227,18 @@ def test_map_pulse_frames_only_when_selected():
     )
     without = goa_map_figure(*args, None, None)
     with_sel = goa_map_figure(*args, None, "Panaji")
-    assert len(without.frames) == 0
-    assert len(with_sel.frames) > 0
-    # The pulse is driven by a single client-side toggle, so the figure
-    # carries no duplicate Plotly buttons - only the metadata the bridge
-    # needs to drive it.
+    # The pulse is a dedicated, hidden trace the client breathes.
+    assert without.layout.meta["pulse_trace"] is None
+    pulse_index = with_sel.layout.meta["pulse_trace"]
+    assert pulse_index is not None
+    assert 0 <= pulse_index < len(with_sel.data)
+    assert with_sel.data[pulse_index].visible is False
+    # The client needs the values to fade the ring.
+    pulse = with_sel.layout.meta["pulse"]
+    assert pulse["base_size"] > 0
+    assert "," in pulse["rgb"]
+    # No duplicate Play/Pause Plotly buttons.
     assert not with_sel.layout.updatemenus
-    assert with_sel.layout.meta["pulse_trace"] == len(with_sel.data)
-    assert with_sel.layout.meta["home_range"]["x"]
 
 
 # --------------------------------------------------------- no deprecated API

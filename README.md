@@ -14,6 +14,10 @@ A map-first local news tool for Goa. See a self-drawn Goa map (Plotly, no map ti
 
 ![Pulse: hotspots, category mix, source health and seven-day activity](docs/ui_pulse.png)
 
+![The same view in light mode: pure white surfaces, the same layout](docs/ui_state_light.png)
+
+![All categories in light mode](docs/map_all_light.png)
+
 ## Setup
 
 Requires **Python 3.11 or 3.12** (see `.python-version`). The pinned dependency set
@@ -123,7 +127,14 @@ choice is remembered. The provider, model, endpoint and API key live in the sett
 popover and in the **Ask** tab — not in the top bar, which stays consumer-facing.
 
 The toolbar icons are drawn from scratch as inline SVG (`currentColor`, 1.5px stroke),
-not OS emoji, so they look identical on every platform and follow the theme.
+not OS emoji, so they look identical on every platform and follow the theme. The
+header also carries the **Refresh data** action, which runs the whole pipeline -
+scrape, backfill, enrich, index - and a **Settings** popover with the provider,
+model, endpoint and API key.
+
+The map's controls - zoom in, zoom out, reset and a single **Pulse** toggle - float
+over the canvas and run entirely in the browser, so exploring the map never reloads
+the page.
 
 Under the header runs a thin headline strip with the latest stories, the newest one
 marked once. It holds one copy of the headlines and is scrolled by script, so a screen
@@ -138,7 +149,7 @@ update.
 
 | | |
 |---|---|
-| **Scroll** | The map stays anchored; the dispatch list scrolls inside its own pane. |
+| **Scroll** | The map stays anchored and only the dispatch list scrolls; the page itself does not move in the map view. |
 | **Filter** | Every active filter appears as a removable chip above the feed, with a "Showing X of Y dispatches" count. |
 | **Map ↔ feed** | Hover or scroll a card and its pin lights up. Click a pin to select it and zoom in; click a taluka or district to filter by it. |
 | **Labels** | Zoom out for Goa and the two districts, in for the talukas, further in for the towns and localities. |

@@ -28,7 +28,7 @@ from typing import Any
 
 import plotly.graph_objects as go
 
-from tapal.config import CATEGORY_COLOURS
+from tapal.config import category_colours
 from tapal.geo import (
     load_context_states,
     load_districts,
@@ -62,8 +62,8 @@ MAP_BOUNDS = {"lon_min": 73.35, "lon_max": 75.05, "lat_min": 14.35, "lat_max": 1
 EXTRUSION_SLICES = 9
 EXTRUSION_DROP = 0.0075
 PIN_GLOW = ((2.25, 0.05), (1.72, 0.09), (1.34, 0.16))
-PULSE_FRAMES = 22
-PULSE_INTERVAL_MS = 55
+# The pulse is one breath of the ring, in milliseconds.
+PULSE_CYCLE_MS = 1800
 
 
 def _rgba(hex_colour: str, alpha: float) -> str:
@@ -163,6 +163,12 @@ def _polygon_centroid(ring: list[tuple[float, float]]) -> tuple[float, float]:
         sum(p[0] for p in pts) / len(pts),
         sum(p[1] for p in pts) / len(pts),
     )
+
+
+def _rgb_triplet(colour: str) -> str:
+    """"r,g,b" for a hex colour, so the client can fade it."""
+    h = colour.lstrip("#")
+    return f"{int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)}"
 
 
 def _rings_lonlat(feature: dict[str, Any]) -> list[list[tuple[float, float]]]:
@@ -346,37 +352,6 @@ def _scale_rings(
             [cy + (y - cy) * factor for y in ys],
         ))
     return out
-
-
-def _pulse_frames(
-    sel_x: float, sel_y: float, base_size: float, colour: str, theme: Theme
-) -> list[go.Frame]:
-    """Frames that breathe a ring around the selected pin."""
-    frames: list[go.Frame] = []
-    for i in range(PULSE_FRAMES):
-        phase = i / PULSE_FRAMES
-        scale = 1.0 + 1.9 * (1 - (1 - phase) ** 2)
-        opacity = max(0.0, 0.55 * (1 - phase) ** 1.4)
-        frames.append(
-            go.Frame(
-                data=[
-                    go.Scatter(
-                        x=[sel_x], y=[sel_y],
-                        mode="markers",
-                        marker=dict(
-                            size=base_size * scale,
-                            color=_rgba(colour, opacity),
-                            line=dict(color=_rgba(theme.pin_select, opacity * 0.9), width=2),
-                            symbol="circle",
-                        ),
-                        hoverinfo="skip",
-                        showlegend=False,
-                    )
-                ],
-                name=f"pulse{i}",
-            )
-        )
-    return frames
 
 
 def goa_map_figure(
@@ -761,9 +736,10 @@ def goa_map_figure(
     ))
 
     # ------------------------------------------------------ 9. pulse
-    frames: list[go.Frame] = []
     sel_size = None
     sel_colour = theme.pin_select
+    pulse_index = None
+    pulse_info: dict[str, Any] = {}
     if selected_locality and selected_locality in place_counts:
         sel_x, sel_y = project(
             place_lon[selected_locality], place_lat[selected_locality]
@@ -772,8 +748,29 @@ def goa_map_figure(
             place_counts[selected_locality] / (max_count or 1)
         ) * 1.12
         sel_colour = place_colour.get(selected_locality, theme.pin_select)
-        if show_animation:
-            frames = _pulse_frames(sel_x, sel_y, sel_size, sel_colour, theme)
+        # A dedicated trace for the pulse.  The client breathes it by
+        # restyling the marker, which is far more reliable than Plotly's
+        # own animation and never makes Streamlit re-render the chart.
+        fig.add_trace(go.Scatter(
+            x=[sel_x], y=[sel_y],
+            mode="markers",
+            marker=dict(
+                size=sel_size * 1.15,
+                color=_rgba(sel_colour, 0),
+                line=dict(color=_rgba(theme.pin_select, 0), width=1.6),
+                symbol="circle",
+            ),
+            hoverinfo="skip",
+            showlegend=False,
+            visible=False,
+        ))
+        pulse_index = len(fig.data) - 1
+        pulse_info = {
+            "base_size": sel_size * 1.15,
+            "rgb": _rgb_triplet(sel_colour),
+            "line_rgb": _rgb_triplet(theme.pin_select),
+            "cycle_ms": PULSE_CYCLE_MS,
+        }
 
     layout = dict(
         width=880,
@@ -809,16 +806,14 @@ def goa_map_figure(
     # Streamlit rerun, and the pulse trace index lets it toggle the animation.
     layout["meta"] = {
         "home_range": {"x": [view_x0, view_x1], "y": [view_y0, view_y1]},
-        "pulse_trace": len(fig.data),
-        "pulse_interval_ms": PULSE_INTERVAL_MS,
+        "pulse_trace": pulse_index,
+        "pulse": pulse_info,
         "full_span": view_x1 - view_x0,
         "lod_bands": LOD_BANDS,
         "lod_levels": [LOD_STATE, LOD_DISTRICT, LOD_TALUKA, LOD_DETAIL],
     }
 
     fig.update_layout(**layout)
-    if frames:
-        fig.frames = frames
     return fig
 
 

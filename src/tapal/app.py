@@ -31,10 +31,10 @@ import streamlit as st
 from tapal import index, insights, router, settings, sqlqa
 from tapal.config import (
     CATEGORIES,
-    CATEGORY_COLOURS,
     DEMO_MODE,
     MODEL_PROVIDER,
     SENTIMENTS,
+    category_colours,
 )
 from tapal.enrich import enrich
 from tapal.bridge import script as bridge_script
@@ -118,7 +118,10 @@ def _esc(text: object) -> str:
 
 
 def _category_colour(cat: str | None) -> str:
-    return CATEGORY_COLOURS.get(cat or "other", "#9A9A9A")
+    """The colour for a category in the active theme."""
+    dark = _theme().name == "dark"
+    palette = category_colours(dark)
+    return palette.get(cat or "other", palette["other"])
 
 
 def _category_mark(cat: str | None) -> str:
@@ -198,11 +201,42 @@ def _inject_css(theme: Theme) -> None:
         .stApp a {{ color: {theme.text}; text-decoration: none; }}
         .stApp a:hover {{ opacity: .75; }}
 
-        /* Streamlit chrome: hide the header/toolbar so no white bar bleeds in. */
-        [data-testid="stHeader"] {{ background: transparent; height: 0; visibility: hidden; }}
-        [data-testid="stToolbar"] {{ display: none; }}
-        [data-testid="stDecoration"] {{ display: none; }}
-        [data-testid="stStatusWidget"] {{ display: none; }}
+        /* Streamlit chrome: hide the header/toolbar so no white bar bleeds
+           in.  The sidebar's own collapse and expand controls live in the
+           header, so they are kept visible - otherwise a collapsed sidebar
+           could never be opened again. */
+        [data-testid="stHeader"] {{
+          /* Transparent rather than hidden: the sidebar's collapse and
+             expand buttons live here, and a zero-height header would make
+             the expand button unclickable once the sidebar is closed. */
+          background: transparent !important;
+          pointer-events: none !important;
+        }}
+        [data-testid="stHeader"] > div {{ background: transparent !important; }}
+        /* Only the toolbar's own menu is hidden.  The container has to stay:
+           the "Expand sidebar" button lives in it, and hiding the toolbar
+           made a collapsed sidebar impossible to reopen. */
+        /* The toolbar sits over the top-right of the canvas, where the
+           theme and settings buttons are.  It must not swallow their
+           clicks; only the sidebar controls stay clickable. */
+        [data-testid="stToolbar"] {{
+          background: transparent !important;
+          pointer-events: none !important;
+        }}
+        [data-testid="stMainMenu"],
+        [data-testid="stMainMenuButton"],
+        [data-testid="stToolbarActions"] > [data-testid="stMainMenu"],
+        [data-testid="stDecoration"],
+        [data-testid="stStatusWidget"] {{ display: none !important; }}
+        [data-testid="stSidebarCollapseButton"],
+        [data-testid="stExpandSidebarButton"],
+        [data-testid="stSidebarCollapsedContent"] button,
+        [data-testid="stSidebarCollapsedContent"] {{
+          visibility: visible !important;
+          display: inline-flex !important;
+          opacity: 1 !important;
+          pointer-events: auto !important;
+        }}
         [data-testid="stMainBlockContainer"] {{ padding-top: 1.1rem; padding-bottom: 2rem; }}
 
         section[data-testid="stSidebar"],
@@ -271,10 +305,30 @@ def _inject_css(theme: Theme) -> None:
           color: {theme.text} !important;
           transform: translateY(-1px);
         }}
-        .stButton button[kind="primary"], .stLinkButton a[kind="primary"] {{
+        /* Streamlit marks the button variants with a test id, not with a
+           "kind" attribute, so the old selector never matched and the
+           primary button kept Streamlit's white background in dark mode. */
+        .stButton button[kind="primary"],
+        .stButton button[data-testid="stBaseButton-primary"],
+        .stLinkButton a[kind="primary"],
+        .stLinkButton a[data-testid="stBaseButton-primary"] {{
           background: {theme.text} !important;
           border-color: {theme.text} !important;
           color: {theme.bg} !important;
+          font-weight: 600 !important;
+        }}
+        .stButton button[data-testid="stBaseButton-secondary"],
+        .stLinkButton a[data-testid="stBaseButton-secondary"] {{
+          background: {theme.surface} !important;
+          border-color: {theme.border} !important;
+          color: {theme.text} !important;
+        }}
+        /* The blanket ".stApp p" rule paints every paragraph muted, which
+           includes the labels inside buttons.  They take the button's own
+           colour instead. */
+        .stButton button p, .stButton button span,
+        .stLinkButton a p, .stLinkButton a span {{
+          color: inherit !important;
         }}
         .stButton button[kind="primary"]:hover {{ opacity: .88; }}
         .stButton button:disabled {{ opacity: .38; }}
@@ -541,17 +595,25 @@ def _inject_css(theme: Theme) -> None:
         .tp-mapctl.wide {{ font-size: .7rem; font-weight: 600; }}
 
         /* ---------- scroll containment ---------- */
-        /* The map stays anchored while the dispatch list scrolls on its own. */
+        /* Both panes are exactly as tall as the viewport, so the page does
+           not scroll in the map view: the map stays put and only the
+           dispatch list moves.  A sticky pane alone is not enough - it can
+           only stick for as far as its parent column is taller than it. */
+        .st-key-tp_map_pane, .st-key-tp_feed_pane {{
+          /* The pane is a flex item, so the flex algorithm would otherwise
+             grow it to its content and the page would scroll again. */
+          flex: 0 0 auto !important;
+          height: calc(100vh - 248px);
+          min-height: 440px;
+        }}
         .st-key-tp_map_pane {{
-          position: sticky;
-          top: .35rem;
-          align-self: start;
+          position: relative;
+          overflow: hidden;
         }}
         .st-key-tp_feed_pane {{
-          max-height: calc(100vh - 230px);
           overflow-y: auto;
           overscroll-behavior: contain;
-          padding-right: .35rem;
+          padding-right: .4rem;
           scrollbar-width: thin;
           scrollbar-color: {theme.border_strong} transparent;
         }}
@@ -559,6 +621,7 @@ def _inject_css(theme: Theme) -> None:
         .st-key-tp_feed_pane::-webkit-scrollbar-thumb {{
           background: {theme.border_strong}; border-radius: 99px;
         }}
+        .st-key-tp_map_pane .js-plotly-plot {{ width: 100% !important; }}
 
         /* ---------- active filter chips ---------- */
         .tp-count {{
@@ -1211,27 +1274,49 @@ def _select_article(article_id, locality: str | None) -> None:
 # --------------------------------------------------------------- map figure
 
 
+def _map_height() -> int:
+    """The height the map should be, in pixels.
+
+    The browser knows how much room the map has; it reports that through a
+    cookie and asks for a re-run.  The chart is then built at exactly that
+    height, so the client side never has to resize a live Plotly figure -
+    and a resize would make Streamlit re-render the chart, which would
+    resize it again, in a loop.
+    """
+    raw = ""
+    try:
+        raw = st.query_params.get("tapal_vh", "")
+    except Exception:  # noqa: BLE001
+        raw = ""
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 660
+    return max(320, min(1200, value))
+
+
 def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level,
                 dark_mode: bool):
     """Build the Plotly figure for the current filtered frame."""
+    palette = category_colours(dark_mode)
     taluka_counts: dict[str, int] = {}
     taluka_colour: dict[str, str] = {}
     taluka_df = df[df["taluka"].notna()]
     if not taluka_df.empty:
         for tk, group in taluka_df.groupby("taluka"):
-            cats = [c for c in group["category"].dropna() if c in CATEGORY_COLOURS]
+            cats = [c for c in group["category"].dropna() if c in palette]
             dominant = Counter(cats).most_common(1)[0][0] if cats else "other"
             taluka_counts[tk] = len(group)
-            taluka_colour[tk] = CATEGORY_COLOURS.get(dominant, "#9A9A9A")
+            taluka_colour[tk] = palette.get(dominant, palette["other"])
 
     stats: dict[str, dict] = {}
     for loc, group in df.groupby(df["locality"].fillna("Goa-wide")):
         loc = loc or "Goa-wide"
-        cats = [c for c in group["category"].dropna() if c in CATEGORY_COLOURS]
+        cats = [c for c in group["category"].dropna() if c in palette]
         dominant = Counter(cats).most_common(1)[0][0] if cats else "other"
         stats[loc] = {
             "n": len(group), "category": dominant,
-            "colour": CATEGORY_COLOURS.get(dominant, "#9A9A9A"),
+            "colour": palette.get(dominant, palette["other"]),
         }
     pin_locs = [l for l, s in stats.items() if l != "Goa-wide" and s["n"] > 0]
     place_counts = {l: stats[l]["n"] for l in pin_locs}
@@ -1267,6 +1352,7 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level,
         place_lat, place_lon, highlighted_taluka, selected_locality,
         place_details=place_details, dark_mode=dark_mode,
     )
+    fig.update_layout(height=_map_height())
 
     if selected_locality and zoom_level in ("taluka", "village"):
         place = place_by_name(selected_locality, places)
@@ -1296,10 +1382,11 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level,
 
 def _render_legend() -> None:
     """The category legend, drawn outside the map so it never covers water."""
+    palette = category_colours(_theme().name == "dark")
     items = "".join(
         f'<span class="tp-legend-item">'
         f'<i style="background:{colour}"></i>{_esc(cat.replace("_", " "))}</span>'
-        for cat, colour in CATEGORY_COLOURS.items()
+        for cat, colour in palette.items()
     )
     st.markdown(
         f'<div class="tp-panel" style="padding:.55rem .8rem;margin-bottom:.55rem">'
@@ -1460,8 +1547,8 @@ def main() -> None:
     with tab_map:
         map_col, panel_col = st.columns([3, 2], vertical_alignment="top")
         with map_col:
-            # The keyed container lets the CSS keep the map anchored while
-            # the dispatch list scrolls inside its own pane.
+            # The keyed container lets the CSS give the map its own pane,
+            # so the page never scrolls: only the dispatch list moves.
             with st.container(key="tp_map_pane"):
                 _render_legend()
                 event = st.plotly_chart(
@@ -1472,6 +1559,10 @@ def main() -> None:
                 # Rendered after the chart so the bridge can float it over
                 # the canvas without moving any node Streamlit owns.
                 _render_map_controls()
+                # The bridge clicks this when the viewport changes, so the
+                # chart can be rebuilt at the new height.
+                with st.container(key="tp_map_resize"):
+                    st.button("Resize map", key="map_resize_btn")
             if event and event.selection:
                 points = event.selection.get("points", [])
                 if points:
@@ -1503,8 +1594,8 @@ def main() -> None:
                             st.session_state.zoom_level = "village"
                             st.rerun()
         with panel_col:
-            # The keyed container gives the feed its own scrollbar, so the
-            # map stays anchored while the list moves.
+            # The dispatch list scrolls inside its own pane, so the map
+            # stays exactly where it is.
             with st.container(key="tp_feed_pane"):
                 selected = st.session_state.selected_locality
                 _render_filter_chips(len(df), total_local)
@@ -1561,23 +1652,25 @@ def main() -> None:
                     for _, article in latest.iterrows():
                         _story_card(article)
 
-        goa_wide = df[df["locality"] == "Goa-wide"]
-        if not goa_wide.empty:
-            st.markdown(
-                '<div class="tp-panel" style="margin-top:.7rem">'
-                '<div class="tp-label">Statewide</div>'
-                '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));'
-                'gap:.3rem">'
-                + "".join(
-                    f'<a class="tp-brief-item" href="{_esc(article["link"])}" target="_blank">'
-                    f'<b>{_esc(article["title"])}</b>'
-                    f'<small>{_esc(article.get("source") or "")} · '
-                    f'{_esc(article.get("published") or "")}</small></a>'
-                    for _, article in goa_wide.head(9).iterrows()
-                )
-                + '</div></div>',
-                unsafe_allow_html=True,
-            )
+                goa_wide = df[df["locality"] == "Goa-wide"]
+                if not goa_wide.empty:
+                    st.markdown(
+                        '<div class="tp-panel" style="margin-top:.7rem">'
+                        '<div class="tp-label">Statewide</div>'
+                        '<div style="display:grid;'
+                        'grid-template-columns:repeat(auto-fit,minmax(250px,1fr));'
+                        'gap:.3rem">'
+                        + "".join(
+                            f'<a class="tp-brief-item" '
+                            f'href="{_esc(article["link"])}" target="_blank">'
+                            f'<b>{_esc(article["title"])}</b>'
+                            f'<small>{_esc(article.get("source") or "")} · '
+                            f'{_esc(article.get("published") or "")}</small></a>'
+                            for _, article in goa_wide.head(9).iterrows()
+                        )
+                        + '</div></div>',
+                        unsafe_allow_html=True,
+                    )
 
     with tab_brief:
         _render_briefing()

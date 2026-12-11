@@ -29,10 +29,20 @@ TEMPLATE = r"""
   if (!parentDoc) return;
   const ICONS = __ICONS__;
 
+  // The bridge is versioned by a hash of its own source.  A rerun creates a
+  // new iframe, and the guard below stops the listeners being attached twice.
+  // When the script itself changes, the old bridge is disposed and the new
+  // one takes over - otherwise an update would need a page reload.
+  const VERSION = "__VERSION__";
   const existing = parentWin.__tapalBridge;
-  if (existing) { existing.refresh(); return; }
+  if (existing) {
+    if (existing.version === VERSION) { existing.refresh(); return; }
+    if (existing.dispose) existing.dispose();
+  }
 
-  const homeRanges = new WeakMap();
+  // The opening view, keyed by the figure's revision so it survives a
+  // re-run (which replaces the plot element).
+  const homeRanges = parentWin.__tapalHome || (parentWin.__tapalHome = {});
   let observer = null;
 
   function plots() {
@@ -77,18 +87,21 @@ TEMPLATE = r"""
   // used so the result does not depend on the width of the container the
   // chart happens to be in; Plotly then widens the x axis to preserve the
   // aspect ratio.
+  function homeKey(plot) {
+    return (plot.layout && plot.layout.uirevision) || "tapal";
+  }
+
   function rememberHome() {
     plots().forEach(function (plot) {
-      if (homeRanges.has(plot)) return;
-      const meta = (plot.layout && plot.layout.meta) || {};
-      const home = meta.home_range;
-      const x = plot.layout.xaxis.range;
-      const y = plot.layout.yaxis.range;
+      const key = homeKey(plot);
+      if (homeRanges[key]) return;
+      const x = plot.layout.xaxis && plot.layout.xaxis.range;
+      const y = plot.layout.yaxis && plot.layout.yaxis.range;
       if (!x || !y) return;
-      homeRanges.set(plot, {
-        x: home ? home.x.slice() : x.slice(),
-        y: home ? home.y.slice() : y.slice()
-      });
+      // The range the chart is actually showing with, which is wider than
+      // the nominal one because Plotly widens it to preserve the aspect
+      // ratio.  Reset has to return to exactly this.
+      homeRanges[key] = {x: x.slice(), y: y.slice()};
     });
   }
 
@@ -125,37 +138,6 @@ TEMPLATE = r"""
     });
   }
 
-  function togglePulse(button) {
-    const on = button.getAttribute("data-state") === "on";
-    plots().forEach(function (plot) {
-      const meta = (plot.layout && plot.layout.meta) || {};
-      const trace = meta.pulse_trace;
-      const interval = meta.pulse_interval_ms || 55;
-      if (on) {
-        try {
-          parentWin.Plotly.animate(plot, [{
-            frame: {duration: interval, redraw: false},
-            transition: {duration: 0, easing: "linear"},
-            fromcurrent: true,
-            mode: "immediate"
-          }], {
-            frame: {duration: interval, redraw: false},
-            transition: {duration: 0, easing: "linear"},
-            fromcurrent: true,
-            mode: "immediate"
-          });
-        } catch (e) { /* ignore */ }
-      } else if (trace !== undefined && trace !== null) {
-        try {
-          parentWin.Plotly.animate(plot, null, {mode: "immediate"});
-          parentWin.Plotly.restyle(plot, {visible: false}, [trace]);
-        } catch (e) { /* ignore */ }
-      }
-    });
-    button.setAttribute("data-state", on ? "off" : "on");
-    button.textContent = on ? "Pulse: Off" : "Pulse: On";
-  }
-
   // ---- icons --------------------------------------------------
   // The toolbar icons are drawn from scratch and injected here, so they
   // inherit currentColor and look identical on every platform.
@@ -166,28 +148,45 @@ TEMPLATE = r"""
 
   function injectIcons() {
     const mode = themeName();
-    const wanted = {
+    // The toolbar triggers carry the icon only; the popover options keep
+    // their label and get the icon in front of it, so they stay readable
+    // and findable by name.
+    const triggers = {
       tp_theme_popover: mode === "Light" ? ICONS.light
         : mode === "Dark" ? ICONS.dark : ICONS.auto,
-      tp_settings_popover: ICONS.settings,
-      tp_theme_system: ICONS.system,
-      tp_theme_light: ICONS.light,
-      tp_theme_dark: ICONS.dark,
-      tp_search_clear: ICONS.close,
-      tp_clear_selection: ICONS.close
+      tp_settings_popover: ICONS.settings
     };
-    Object.keys(wanted).forEach(function (key) {
+    Object.keys(triggers).forEach(function (key) {
       const host = parentDoc.querySelector('.st-key-' + key);
       if (!host) return;
       const btn = host.tagName === "BUTTON" ? host : host.querySelector("button");
       if (!btn) return;
-      if (btn.dataset.tapalIcon === wanted[key]) return;
-      btn.innerHTML = wanted[key];
-      btn.dataset.tapalIcon = wanted[key];
+      if (btn.dataset.tapalIcon === triggers[key]) return;
+      btn.innerHTML = triggers[key];
+      btn.dataset.tapalIcon = triggers[key];
       btn.setAttribute(
         "aria-label",
-        key.replace("tp_", "").replace(/_/g, " ")
+        key === "tp_theme_popover" ? "Theme" : "Settings"
       );
+      btn.setAttribute("title", key === "tp_theme_popover" ? "Theme" : "Settings");
+    });
+
+    // The theme options: icon first, then the word.
+    const options = {
+      tp_theme_System: ICONS.system,
+      tp_theme_Light: ICONS.light,
+      tp_theme_Dark: ICONS.dark
+    };
+    Object.keys(options).forEach(function (key) {
+      const host = parentDoc.querySelector('.st-key-' + key);
+      if (!host) return;
+      const btn = host.querySelector("button");
+      if (!btn) return;
+      const label = (btn.innerText || "").trim();
+      if (!label) return;
+      if (btn.dataset.tapalIcon === options[key]) return;
+      btn.innerHTML = options[key] + '<span class="tp-btn-label">' + label + "</span>";
+      btn.dataset.tapalIcon = options[key];
     });
 
     // Filter chips are generated at run time, so they are matched by
@@ -197,61 +196,21 @@ TEMPLATE = r"""
       if (!btn || btn.dataset.tapalIcon === ICONS.close) return;
       const label = (btn.innerText || "").trim();
       btn.innerHTML =
-        '<span class="tp-chip-label">' + label.replace(/\s*\u00d7\s*$/, "") + "</span>" +
+        '<span class="tp-chip-label">' + label.replace(/\s*×\s*$/, "") + "</span>" +
         ICONS.close;
       btn.dataset.tapalIcon = ICONS.close;
-      btn.setAttribute("aria-label", "Remove filter " + label.replace(/\s*\u00d7\s*$/, ""));
+      btn.setAttribute("aria-label", "Remove filter " + label.replace(/\s*×\s*$/, ""));
     });
-  }
 
-  // ---- marquee ------------------------------------------------
-  // One copy of the headlines, scrolled by script.  Duplicating the list
-  // made screen readers read every headline twice.
-  function initMarquee() {
-    const track = parentDoc.querySelector(".tp-marquee-track");
-    if (!track) return;
-    if (track.__tapalMarquee) { track.__tapalMarquee.reset(); return; }
-    let offset = 0;
-    let last = performance.now();
-    const state = {
-      reset: function () { offset = 0; last = performance.now(); }
-    };
-    track.__tapalMarquee = state;
-    function frame(now) {
-      const dt = Math.min((now - last) / 1000, 0.1);
-      last = now;
-      const width = track.scrollWidth;
-      if (width > 0) {
-        offset -= dt * 26;
-        if (-offset >= width) offset += width;
-        track.style.transform = "translateX(" + offset + "px)";
-      }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-  }
-
-  // ---- keyboard ------------------------------------------------
-  function initKeyboard() {
-    if (parentWin.__tapalKeys) return;
-    parentWin.__tapalKeys = true;
-    parentDoc.addEventListener("keydown", function (event) {
-      const tag = (event.target && event.target.tagName) || "";
-      const typing = tag === "INPUT" || tag === "TEXTAREA";
-      if (event.key === "/" && !typing) {
-        event.preventDefault();
-        const box = parentDoc.querySelector('[data-testid="stTextInput"] input');
-        if (box) { box.focus(); box.select(); }
-      } else if (event.key === "Escape") {
-        if (typing) {
-          event.target.blur();
-          return;
-        }
-        // Clear the map selection through the button the app owns.
-        const clear = parentDoc.querySelector(
-          '.st-key-tp_clear_selection button');
-        if (clear) clear.click();
-      }
+    // The clear buttons carry the cross only.
+    ["tp_search_clear", "tp_clear_selection"].forEach(function (key) {
+      const host = parentDoc.querySelector('.st-key-' + key);
+      if (!host) return;
+      const btn = host.querySelector("button");
+      if (!btn || btn.dataset.tapalIcon === ICONS.close) return;
+      btn.innerHTML = ICONS.close;
+      btn.dataset.tapalIcon = ICONS.close;
+      btn.setAttribute("aria-label", "Clear");
     });
   }
 
@@ -281,9 +240,9 @@ TEMPLATE = r"""
       // "visible" property reads as undefined, so it cannot be used to
       // decide whether anything needs changing.
       const state = plot.__tapalLevels || (plot.__tapalLevels = {});
+      const data = plot.data || [];
       const indices = [];
       const values = [];
-      const data = plot.data || [];
       for (let i = 0; i < data.length; i++) {
         const lod = data[i].meta && data[i].meta.lod;
         if (!lod) continue;
@@ -300,6 +259,181 @@ TEMPLATE = r"""
     });
   }
 
+  // ---- marquee ------------------------------------------------
+  // One copy of the headlines, scrolled by script.  Duplicating the list
+  // made screen readers read every headline twice.
+  //
+  // A single animation loop owns the offset and reads whichever track is
+  // currently in the page.  Refreshing must not reset it: the offset is
+  // only re-wrapped when the content actually changes length.
+  let marqueeOffset = 0;
+  let marqueeLast = performance.now();
+  let marqueeWidth = 0;
+  let marqueeRunning = false;
+
+  function marqueeFrame(now) {
+    const dt = Math.min((now - marqueeLast) / 1000, 0.25);
+    marqueeLast = now;
+    const track = parentDoc.querySelector(".tp-marquee-track");
+    if (track) {
+      const width = track.scrollWidth;
+      if (width > 0) {
+        if (width !== marqueeWidth) {
+          // New content: keep the offset inside the new width.
+          marqueeWidth = width;
+          marqueeOffset = -((-marqueeOffset) % width);
+        }
+        marqueeOffset -= dt * 30;
+        if (-marqueeOffset >= marqueeWidth) {
+          marqueeOffset += marqueeWidth;
+        }
+        track.style.transform = "translateX(" + marqueeOffset + "px)";
+      }
+    }
+    requestAnimationFrame(marqueeFrame);
+  }
+
+  function initMarquee() {
+    if (marqueeRunning) return;
+    marqueeRunning = true;
+    requestAnimationFrame(marqueeFrame);
+  }
+
+  // ---- keyboard ------------------------------------------------
+  function initKeyboard() {
+    if (parentWin.__tapalKeys) return;
+    parentWin.__tapalKeys = true;
+    parentDoc.addEventListener("keydown", function (event) {
+      const tag = (event.target && event.target.tagName) || "";
+      const typing = tag === "INPUT" || tag === "TEXTAREA";
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
+        const box = parentDoc.querySelector('[data-testid="stTextInput"] input');
+        if (box) { box.focus(); box.select(); }
+      } else if (event.key === "Escape") {
+        if (typing) {
+          event.target.blur();
+          return;
+        }
+        // Clear the map selection through the button the app owns.
+        const clear = parentDoc.querySelector(
+          '.st-key-tp_clear_selection button');
+        if (clear) clear.click();
+      }
+    });
+  }
+
+  // ---- report the map height --------------------------------
+  // The chart is built at exactly the height the pane needs, so the client
+  // side never resizes a live Plotly figure.  A resize would make Streamlit
+  // re-render the chart at its original height, which would resize it
+  // again - a loop.  Instead the height is reported through a query
+  // parameter and the hidden resize button asks the app for a re-run.
+  let reportedHeight = 0;
+
+  function fitMap() {
+    const pane = parentDoc.querySelector(".st-key-tp_map_pane");
+    const plot = parentDoc.querySelector(".js-plotly-plot");
+    if (!pane || !plot) return;
+    const pr = pane.getBoundingClientRect();
+    if (!pr.height) return;
+    const legend = pane.querySelector(".tp-panel");
+    const legendH = legend ? legend.getBoundingClientRect().height + 8 : 0;
+    const target = Math.max(280, Math.round(pr.height - legendH - 10));
+    if (Math.abs(target - reportedHeight) < 12) return;
+    reportedHeight = target;
+    try {
+      const url = new URL(parentWin.location.href);
+      if (url.searchParams.get("tapal_vh") !== String(target)) {
+        url.searchParams.set("tapal_vh", String(target));
+        parentWin.history.replaceState(null, "", url.toString());
+      }
+    } catch (e) { /* ignore */ }
+    const button = parentDoc.querySelector('.st-key-tp_map_resize button');
+    if (button) button.click();
+  }
+
+  // ---- pulse ------------------------------------------------------
+  // The ring is breathed from here rather than by Plotly's own animation:
+  // Plotly's loop does not repeat reliably, and cancelling one leaves the
+  // ring stranded on a visible frame.  A restyle does not make Streamlit
+  // re-render the chart, so this stays smooth and quiet.
+  let pulseOn = false;
+  let pulseTimer = null;
+  // A generation counter closes the race where the cycle re-schedules
+  // itself just after the stop cleared the timer.
+  let pulseGeneration = 0;
+
+  function pulseInfo(plot) {
+    const meta = (plot.layout && plot.layout.meta) || {};
+    return meta.pulse || {};
+  }
+
+  function pulseTick(generation, startedAt) {
+    if (!pulseOn || generation !== pulseGeneration) return;
+    const cycle = 1800;
+    plots().forEach(function (plot) {
+      const meta = (plot.layout && plot.layout.meta) || {};
+      const trace = meta.pulse_trace;
+      const info = pulseInfo(plot);
+      if (trace === undefined || trace === null || !info.base_size) return;
+      const phase = ((performance.now() - startedAt) % cycle) / cycle;
+      // Ease-out expansion, then fade: one smooth breath.
+      const scale = 1.15 + 1.75 * (1 - Math.pow(1 - phase, 2.2));
+      const alpha = 0.5 * Math.pow(1 - phase, 1.25);
+      try {
+        parentWin.Plotly.restyle(plot, {
+          "marker.size": info.base_size * scale,
+          "marker.color": "rgba(" + info.rgb + "," + (alpha * 0.5).toFixed(4) + ")",
+          "marker.line.color": "rgba(" + info.line_rgb + "," + alpha.toFixed(4) + ")"
+        }, [trace]);
+      } catch (e) { /* ignore */ }
+    });
+    if (!pulseOn || generation !== pulseGeneration) return;
+    pulseTimer = parentWin.setTimeout(function () {
+      pulseTick(generation, startedAt);
+    }, 40);
+  }
+
+  function startPulse() {
+    if (pulseOn) return;
+    pulseOn = true;
+    pulseGeneration += 1;
+    pulseTick(pulseGeneration, performance.now());
+  }
+
+  function stopPulse() {
+    pulseOn = false;
+    pulseGeneration += 1;
+    if (pulseTimer) {
+      parentWin.clearTimeout(pulseTimer);
+      pulseTimer = null;
+    }
+    plots().forEach(function (plot) {
+      const meta = (plot.layout && plot.layout.meta) || {};
+      const trace = meta.pulse_trace;
+      if (trace === undefined || trace === null) return;
+      try {
+        parentWin.Plotly.restyle(plot, {
+          "marker.color": "rgba(0,0,0,0)",
+          "marker.line.color": "rgba(0,0,0,0)"
+        }, [trace]);
+      } catch (e) { /* ignore */ }
+    });
+  }
+
+  function togglePulse(button) {
+    // The button states the CURRENT state, so clicking switches it.
+    const currentlyOn = button.getAttribute("data-state") === "on";
+    if (currentlyOn) {
+      stopPulse();
+    } else {
+      startPulse();
+    }
+    button.setAttribute("data-state", currentlyOn ? "off" : "on");
+    button.textContent = currentlyOn ? "Pulse: Off" : "Pulse: On";
+  }
+
   // ---- refresh after every Streamlit rerun -------------------
   function refresh() {
     rememberHome();
@@ -311,6 +445,28 @@ TEMPLATE = r"""
     initKeyboard();
     applyCompact();
     applyLevels();
+    fitMap();
+    syncPulse();
+  }
+
+  // Start the pulse when the figure with its frames first appears.
+  let pulsePrimed = false;
+  function syncPulse() {
+    const button = parentDoc.querySelector('[data-mapctl="pulse"]');
+    if (!button) return;
+    const wanted = button.getAttribute("data-state") === "on";
+    if (wanted && !pulsePrimed) {
+      const ready = plots().some(function (plot) {
+        const info = pulseInfo(plot);
+        return !!info.base_size;
+      });
+      if (!ready) return;
+      pulsePrimed = true;
+      startPulse();
+    } else if (!wanted && pulsePrimed) {
+      pulsePrimed = false;
+      stopPulse();
+    }
   }
 
   // Compact cards: the toggle's state lives in Streamlit, so the class is
@@ -381,21 +537,21 @@ TEMPLATE = r"""
 
   // Delegated listeners live on the parent document, which survives
   // Streamlit reruns, so they are attached exactly once.
-  parentDoc.addEventListener("mouseover", function (event) {
+  function onMouseOver(event) {
     const target = event.target;
     const card = target && target.closest ? target.closest("[data-locality]") : null;
     if (!card) return;
     emphasise(card.getAttribute("data-locality"));
-  }, true);
+  }
 
-  parentDoc.addEventListener("mouseout", function (event) {
+  function onMouseOut(event) {
     const target = event.target;
     const card = target && target.closest ? target.closest("[data-locality]") : null;
     if (!card) return;
     clearEmphasis();
-  }, true);
+  }
 
-  parentDoc.addEventListener("click", function (event) {
+  function onMapControlClick(event) {
     const target = event.target;
     if (!target || !target.getAttribute) return;
     const action = target.getAttribute("data-mapctl");
@@ -405,11 +561,43 @@ TEMPLATE = r"""
     else if (action === "zout") zoomBy(1.62);
     else if (action === "reset") resetView();
     else if (action === "pulse") togglePulse(target);
-  });
+  }
 
-  parentWin.__tapalBridge = {refresh: refresh};
+  // A theme choice re-opens the popover after the re-run, which leaves it
+  // hanging open.  Close it once the choice has been applied.
+  function onThemeChoice(event) {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    // The trigger's own key starts with "st-key-tp_theme_", so it has to
+    // be excluded or opening the popover would immediately close it.
+    if (target.closest(".st-key-tp_theme_popover")) return;
+    if (!target.closest('[class*="st-key-tp_theme_"]')) return;
+    parentWin.setTimeout(function () {
+      const trigger = parentDoc.querySelector(".st-key-tp_theme_popover button");
+      if (trigger && trigger.getAttribute("aria-expanded") === "true") {
+        trigger.click();
+      }
+    }, 800);
+  }
+
+  parentDoc.addEventListener("click", onThemeChoice);
+  parentDoc.addEventListener("mouseover", onMouseOver, true);
+  parentDoc.addEventListener("mouseout", onMouseOut, true);
+  parentDoc.addEventListener("click", onMapControlClick);
+
+  function dispose() {
+    parentDoc.removeEventListener("click", onThemeChoice);
+    parentDoc.removeEventListener("mouseover", onMouseOver, true);
+    parentDoc.removeEventListener("mouseout", onMouseOut, true);
+    parentDoc.removeEventListener("click", onMapControlClick);
+  }
+
+  parentWin.__tapalBridge = {version: VERSION, refresh: refresh, dispose: dispose};
   refresh();
   parentWin.setInterval(refresh, 800);
+  parentWin.addEventListener("resize", function () {
+    fitMap();
+  });
 
   // Re-evaluate the level of detail whenever the map is zoomed, so the
   // labels follow the zoom without waiting for the poll.
@@ -430,5 +618,15 @@ TEMPLATE = r"""
 
 
 def script() -> str:
-    """The bridge script with the icon set embedded."""
-    return TEMPLATE.replace("__ICONS__", json.dumps(ICONS))
+    """The bridge script with the icon set and a version hash embedded.
+
+    The hash is taken from the template itself, so any change to the bridge
+    makes a new script replace the old one in a live page.
+    """
+    import hashlib
+
+    version = hashlib.sha256(TEMPLATE.encode("utf-8")).hexdigest()[:12]
+    return (
+        TEMPLATE.replace("__ICONS__", json.dumps(ICONS))
+        .replace("__VERSION__", version)
+    )

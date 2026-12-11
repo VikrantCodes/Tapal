@@ -200,3 +200,20 @@
 - [x] T151 A name belongs to one level only, so nothing is drawn twice
 - [x] T152 Selecting a story zooms to it and the detailed names appear with it
 - [x] T153 Tests for the bands, the levels and the placement (tests/test_map_levels.py)
+
+## UI crawl: the defects it found
+
+- [x] T154 The headline strip was reset on every refresh, so it only crept forward. One animation loop now owns the offset and reads whichever track is in the page
+- [x] T155 The map pane scrolled away with the cards. Both panes are now exactly the viewport height, so the page does not scroll in the map view
+- [x] T156 The chart could not be resized live without looping. The browser reports the height through a query parameter and the app builds the chart to fit
+- [x] T157 The pulse animated trace 0 - the sea. It now has its own hidden trace, breathed by the bridge
+- [x] T158 Plotly's pulse loop did not repeat and could not be stopped. The breath is driven by the bridge and stops cleanly
+- [x] T159 The sidebar could not be reopened: the expand button lives in the toolbar, which was hidden. Only the toolbar's menu is hidden now
+- [x] T160 The header and the toolbar swallowed clicks on the theme and settings buttons. They no longer intercept pointer events
+- [x] T161 Primary buttons kept Streamlit's white background in dark mode: the variants are marked with a test id, not a "kind" attribute
+- [x] T162 Button labels were painted muted by the blanket `.stApp p` rule. They inherit the button's colour now
+- [x] T163 The category colours were unreadable on the light surface. Each theme has its own palette, and every light shade clears 4.5:1
+- [x] T164 The theme popover stayed open after a choice, and opening it closed it again
+- [x] T165 `scripts/audit_ui.py`: a crawler that visits every tab in both themes and reports contrast, overflow, zero-size widgets and JavaScript errors
+- [x] T166 The audit's own colour parser read `rgb(0,0,0)` as transparent and produced 140 false findings
+- [x] T167 The bridge is versioned by a hash of its source and replaces itself when the code changes

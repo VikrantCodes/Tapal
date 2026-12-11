@@ -122,11 +122,26 @@ so none hides another.
 
 ## The client-side bridge
 `bridge.py` holds the script that runs in a same-origin iframe. It is installed once
-on the parent window and refreshed after each rerun, so it survives a Streamlit rerun
-(replacing the iframe). It never moves a node Streamlit owns - it only positions the
-map controls - because a moved node is lost when Streamlit reconciles the tree. It
-draws the toolbar icons as inline SVG, scrolls the headline ticker with a single copy
-of the headlines, and handles the `/` and `Esc` shortcuts.
+on the parent window and refreshed after each rerun, so it survives a Streamlit
+rerun (which replaces the iframe). The installation is versioned by a hash of the
+script itself, so an update replaces the old bridge in a live page instead of
+waiting for a reload.
+
+Two rules keep it safe:
+
+* **Never move a node Streamlit owns.** Streamlit reconciles the tree on the next
+  run, so a node moved into another container is lost. The map controls are
+  positioned with absolute positioning, not moved.
+* **Never resize a live figure.** A `Plotly.relayout` makes Streamlit re-render
+  the chart at its original height, which resizes it again - a loop. The browser
+  reports the height it needs through a query parameter and the app builds the
+  chart to fit. `Plotly.restyle` is safe and is used for the label levels and the
+  pulse.
+
+The bridge draws the toolbar icons as inline SVG, scrolls the headline ticker with
+a single copy of the headlines, handles the `/` and `Esc` shortcuts, switches the
+label levels with the zoom, and breathes the pulse ring by restyling its marker
+at 25 frames a second - which does not make Streamlit re-render anything.
 
 ## Map sync
 A small script is injected through a same-origin `components.html` iframe, so it can

@@ -118,12 +118,34 @@ CATEGORY_COLOURS = {
     "tourism": "#22c55e",
     "civic": "#a855f7",
     "weather": "#06b6d4",
-    "politics": "#6366f1",
+    "politics": "#818cf8",
     "economy": "#845ec2",
     "environment": "#14b8a6",
     "culture_sports": "#f6bd60",
     "other": "#94a3b8",
 }
+
+# The same categories for a light background.  The bright shades above are
+# unreadable on a white panel, so light mode uses the darker step of each
+# ramp; every one clears 4.5:1 against the #F7F7F7 surface.
+CATEGORY_COLOURS_LIGHT = {
+    "crime": "#b91c1c",
+    "accident": "#c2410c",
+    "govt_scheme": "#1d4ed8",
+    "tourism": "#15803d",
+    "civic": "#7e22ce",
+    "weather": "#0f766e",
+    "politics": "#4338ca",
+    "economy": "#6b21a8",
+    "environment": "#0f766e",
+    "culture_sports": "#b45309",
+    "other": "#5b6472",
+}
+
+
+def category_colours(dark: bool = True) -> dict[str, str]:
+    """Category colours for the given theme."""
+    return CATEGORY_COLOURS if dark else CATEGORY_COLOURS_LIGHT
 
 SENTIMENTS = [-1, 0, 1]
 

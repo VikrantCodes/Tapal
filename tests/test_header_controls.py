@@ -133,9 +133,8 @@ def test_the_bridge_is_re_entrant():
 def test_the_bridge_drives_the_map_controls():
     for action in ("zin", "zout", "reset", "pulse"):
         assert f'"{action}"' in BRIDGE
-    assert "Plotly.relayout" in BRIDGE
-    assert "Plotly.animate" in BRIDGE
     assert "Plotly.Fx.hover" in BRIDGE
+    assert "Plotly.restyle" in BRIDGE
 
 
 def test_the_map_controls_are_rendered_after_the_chart():
@@ -151,6 +150,7 @@ def test_the_pulse_toggle_is_a_single_control():
     assert "updatemenus" not in mapview
     assert "Pulse: On" in BRIDGE
     assert "Pulse: Off" in BRIDGE
+    assert "togglePulse" in BRIDGE
 
 
 def test_map_controls_float_over_the_canvas():
@@ -231,11 +231,19 @@ def test_the_ticker_is_a_single_copy():
 
 
 def test_scroll_containment_is_wired():
-    """The map stays anchored while the feed scrolls in its own pane."""
+    """The map stays anchored while the feed scrolls in its own pane.
+
+    Both panes are exactly the viewport height, so the page does not scroll
+    in the map view.  A sticky pane alone was not enough: it can only stick
+    for as far as its parent column is taller than it.
+    """
     assert "tp_map_pane" in SOURCE
     assert "tp_feed_pane" in SOURCE
-    assert "position: sticky" in SOURCE
+    assert "calc(100vh - 248px)" in SOURCE
     assert "overflow-y: auto" in SOURCE
+    # The pane is a flex item, so the flex algorithm would grow it back to
+    # its content and the page would scroll again.
+    assert "flex: 0 0 auto !important" in SOURCE
 
 
 def test_filter_chips_and_result_count_exist():

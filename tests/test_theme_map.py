@@ -176,9 +176,15 @@ def test_pin_contrast_border_follows_the_theme():
     assert light_pin.marker.line.color == LIGHT.pin_ring
 
 
-def test_pulse_frames_only_when_a_place_is_selected():
-    assert len(_figure().frames) == 0
-    assert len(_figure(selected="Panaji").frames) > 0
+def test_the_pulse_trace_appears_only_for_a_selected_place():
+    """The pulse is a hidden, dedicated trace the client breathes."""
+    without = _figure()
+    with_sel = _figure(selected="Panaji")
+    assert without.layout.meta["pulse_trace"] is None
+    assert with_sel.layout.meta["pulse_trace"] is not None
+    pulse_index = with_sel.layout.meta["pulse_trace"]
+    assert 0 <= pulse_index < len(with_sel.data)
+    assert with_sel.data[pulse_index].visible is False
 
 
 def test_uirevision_tracks_the_selection_and_the_theme():

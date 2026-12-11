@@ -111,6 +111,9 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - The sidebar shows story count, active sources, places covered, geocoded coverage and last update - and no XP, levels, badges or streaks anywhere in the app, the CLI or the docs.
 - The header contains no provider or model dropdown; both are reachable from the settings popover and the Ask tab.
 - The theme switch offers System, Light and Dark, and System follows the operating system.
+- The theme and settings buttons are clickable in both themes, and a collapsed sidebar can be reopened.
+- Every category colour clears 4.5:1 on its own theme's surface.
+- The map does not resize itself, the pulse can be stopped and started, and the map pane stays anchored while the feed scrolls.
 - No place is labelled twice on the map, and no two labels overlap.
 - Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
 - Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.
