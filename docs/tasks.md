@@ -80,3 +80,5 @@
 - [x] T55 `tapal reset` also clears the progress DB; `tapal doctor` reports import availability and progress
 - [x] T56 `.python-version` and a `Makefile` that uses one interpreter for every target
 - [x] T57 Regression tests (`tests/test_regressions.py`) pinning each fixed defect
+- [x] T58 Replace the stale README screenshots with captures of the current UI (`scripts/shoot_screenshots.py` drives the real app with Playwright)
+- [x] T59 Fix broken image links: `docs/ui_taluka.png` and `docs/ui_village.png` were referenced but never committed; the orphan `docs/map_screenshot.png` was removed

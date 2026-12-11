@@ -272,3 +272,29 @@ def test_record_events_can_be_marked_idempotent():
 
     sig = inspect.signature(app._record)
     assert "once_per" in sig.parameters
+
+
+# ------------------------------------------------------------ documentation
+
+
+def test_readme_images_all_exist():
+    """A README that points at missing screenshots looks like an outdated repo."""
+    import re
+
+    root = SRC.parent.parent
+    readme = (root / "README.md").read_text()
+    referenced = set(re.findall(r"docs/[A-Za-z0-9_.-]+\.png", readme))
+    missing = [p for p in referenced if not (root / p).exists()]
+    assert not missing, f"README references missing images: {missing}"
+
+
+def test_no_orphan_images_in_docs():
+    """Every committed screenshot should actually be used by the README."""
+    root = SRC.parent.parent
+    readme = (root / "README.md").read_text()
+    orphans = [
+        p.name
+        for p in (root / "docs").glob("*.png")
+        if f"docs/{p.name}" not in readme
+    ]
+    assert not orphans, f"unused screenshots in docs/: {orphans}"

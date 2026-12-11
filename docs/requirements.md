@@ -46,6 +46,7 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR13 No secret may reach a container image: `.dockerignore` excludes `.env`, local databases and caches.
 - NFR14 Widget-bound session state may only be mutated from a callback. A filter reset must never raise `StreamlitWidgetAlreadyInstantiatedError`.
 - NFR15 Scoring events must be idempotent. Streamlit re-renders every tab on each rerun, so "read the briefing" or "filter by category" may not award XP more than once.
+- NFR16 Every image referenced by the README must exist in the repository, and every image in the repository must be referenced. Screenshots are regenerated from the running app with `scripts/shoot_screenshots.py` so they cannot drift from the code.
 
 ## Out of scope
 Google Maps or any map API, Google News, auth, full-article scraping, street-level geocoding, deployment, LoRA/Jupyter (optional Colab after the push).

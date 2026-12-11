@@ -4,15 +4,15 @@ A map-first local news tool for Goa. See a self-drawn Goa map (Plotly, no map ti
 
 ## Screenshots
 
-![Demo mode: crime filter, side panel open](docs/map_demo.png)
+![The map tab: an immersive drawn map of Goa with glowing pins, the story feed and the XP panel](docs/ui_state.png)
 
 ![All categories: coloured pins on the real Goa boundary](docs/map_all.png)
 
-![Map tab: state outline, taluka polygons, locality pins](docs/ui_state.png)
+![Demo mode: crime filter applied, map and feed update together](docs/map_demo.png)
 
-![Taluka zoom: village polygons of the selected taluka](docs/ui_taluka.png)
+![Briefing: one short hook line per story, grouped by category](docs/ui_briefing.png)
 
-![Village zoom: highlighted village polygon](docs/ui_village.png)
+![Pulse: hotspots, category mix, source health and seven-day activity](docs/ui_pulse.png)
 
 ## Setup
 
