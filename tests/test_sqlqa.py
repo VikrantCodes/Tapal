@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tapal.sqlqa import extract_sql, is_select_only, run_sql, template_sql
+from tapal.sqlqa import DEFAULT_LIMIT, extract_place, extract_sql, is_select_only, run_sql, template_sql
 
 
 def test_extract_sql_strips_fences():
@@ -68,3 +68,41 @@ def test_run_sql_empty_result(tmp_path):
     columns, rows = run_sql("SELECT title FROM articles WHERE locality = ?", ("Nowhere",), db_path=str(db))
     assert columns == ["title"]
     assert rows == []
+
+
+def test_locality_latest_param_order_and_limit(tmp_path):
+    from tapal.store import clean_and_store
+    db = tmp_path / "t.db"
+    clean_and_store([
+        {"title": "Panaji story 1", "source": "s", "published": "2026-12-10 09:00:00",
+         "snippet": "s", "link": "https://example.in/1", "category": "crime",
+         "locality": "Panaji", "taluka": "Tiswadi", "district": "North Goa", "lat": 15.49, "lon": 73.83},
+        {"title": "Bicholim story", "source": "s", "published": "2026-12-10 08:00:00",
+         "snippet": "s", "link": "https://example.in/2", "category": "crime",
+         "locality": "Bicholim", "taluka": "Bicholim", "district": "North Goa", "lat": 15.58, "lon": 73.96},
+        {"title": "Goa-wide story", "source": "s", "published": "2026-12-10 07:00:00",
+         "snippet": "s", "link": "https://example.in/3", "category": "crime",
+         "locality": "Goa-wide", "taluka": None, "district": None, "lat": None, "lon": None},
+    ], db_path=str(db))
+    sql, params = template_sql("latest articles for panaji")
+    assert sql == ("SELECT title, source, published FROM articles WHERE locality = ? "
+                   "ORDER BY published DESC LIMIT ?")
+    # param order: locality first, limit second; LIMIT binds as a parameter
+    assert params == ("Panaji", DEFAULT_LIMIT)
+    columns, rows = run_sql(sql, params, db_path=str(db))
+    assert columns == ["title", "source", "published"]
+    assert [r[0] for r in rows] == ["Panaji story 1"]
+    assert len(rows) == 1  # LIMIT 1 binds correctly
+
+
+def test_taluka_filter():
+    sql, params = template_sql("crime news in Bardez")
+    assert sql == ("SELECT title, source, published FROM articles WHERE category = ? AND taluka = ? "
+                   "ORDER BY published DESC LIMIT ?")
+    assert params == ("crime", "Bardez", DEFAULT_LIMIT)
+
+
+def test_extract_place():
+    assert extract_place("latest articles for panaji") == ("Panaji", None)
+    assert extract_place("crime news in Bardez") == (None, "Bardez")
+    assert extract_place("goa news today") == (None, None)

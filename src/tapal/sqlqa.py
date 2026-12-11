@@ -33,6 +33,7 @@ TIME_WINDOW_SQL = {
 DEFAULT_LIMIT = 10
 
 _PLACES_CACHE: list[dict[str, Any]] | None = None
+_TALUKA_CACHE: set[str] | None = None
 
 
 def _load_places() -> list[dict[str, Any]]:
@@ -44,6 +45,13 @@ def _load_places() -> list[dict[str, Any]]:
                   encoding="utf-8") as fh:
             _PLACES_CACHE = json.load(fh).get("places", [])
     return _PLACES_CACHE
+
+
+def _taluka_names() -> set[str]:
+    global _TALUKA_CACHE
+    if _TALUKA_CACHE is None:
+        _TALUKA_CACHE = {p["taluka"] for p in _load_places() if p.get("taluka")}
+    return _TALUKA_CACHE
 
 
 def _detect(question: str) -> dict[str, Any]:
@@ -76,7 +84,18 @@ def _detect(question: str) -> dict[str, Any]:
                 break
         if "locality" in found:
             break
+    # taluka detection: any taluka name appearing in the question
+    for t in _taluka_names():
+        if t and t.lower() in q:
+            found["taluka"] = t
+            break
     return found
+
+
+def extract_place(question: str) -> tuple[str | None, str | None]:
+    """Return (locality, taluka) named in the question, else (None, None)."""
+    d = _detect(question)
+    return d.get("locality"), d.get("taluka")
 
 
 def template_sql(question: str) -> tuple[str, tuple[Any, ...]] | None:
@@ -99,6 +118,13 @@ def template_sql(question: str) -> tuple[str, tuple[Any, ...]] | None:
             sql += f"AND {tw_sql} "
         sql += f"AND {gb} IS NOT NULL GROUP BY {gb} ORDER BY n DESC LIMIT {limit}"
         return sql, tuple(params)
+
+    # category + named taluka (e.g. "crime news in Bardez")
+    if cat and d.get("taluka"):
+        return (
+            "SELECT title, source, published FROM articles WHERE category = ? AND taluka = ? ORDER BY published DESC LIMIT ?",
+            (cat, d["taluka"], limit),
+        )
 
     # sentiment by category (checked before plain count)
     if cat and d.get("sentiment"):
