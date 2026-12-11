@@ -1,24 +1,76 @@
-"""Briefing: articles grouped by category with links (English only)."""
+"""Briefing: one short hook line per article (English only).
+
+Two entry points:
+  * :func:`brief`         - plain text for the CLI.
+  * :func:`briefing_payload` - structured groups for the dashboard UI.
+
+Both share :func:`tapal.hooks.hook_line`, so the CLI and the UI always show
+the same one-line summary and never expose an LLM prompt or reasoning echo.
+"""
 
 from __future__ import annotations
 
+from tapal.config import CATEGORIES
+from tapal.hooks import hook_line
 from tapal.store import get_articles
+
+
+def briefing_payload(db_path: str | None = None, limit: int | None = None) -> dict:
+    """Return the briefing as structured data for the dashboard.
+
+    Shape:
+        {"total": int, "groups": [{"category": str, "count": int,
+                                   "items": [{"id", "title", "hook", "source",
+                                              "when", "locality", "link"}]}]}
+    """
+    df = get_articles(order_by="published DESC", db_path=db_path)
+    if df.empty:
+        return {"total": 0, "groups": []}
+    if limit:
+        df = df.head(limit)
+
+    order = {cat: i for i, cat in enumerate(CATEGORIES)}
+    df = df.assign(_cat=df["category"].fillna("other"))
+    df = df.sort_values(
+        by="_cat",
+        key=lambda s: s.map(lambda c: order.get(c, len(order))),
+    )
+
+    groups = []
+    for category, group in df.groupby("_cat", sort=False):
+        items = []
+        for _, row in group.iterrows():
+            items.append(
+                {
+                    "id": int(row["id"]),
+                    "title": row["title"],
+                    "hook": hook_line(row),
+                    "source": row.get("source") or "",
+                    "when": row.get("published") or "",
+                    "locality": row.get("locality") or "Goa-wide",
+                    "link": row.get("link") or "",
+                }
+            )
+        groups.append(
+            {"category": str(category), "count": len(items), "items": items}
+        )
+    return {"total": int(len(df)), "groups": groups}
 
 
 def _render(df) -> str:
     if df.empty:
         return "No articles yet. Run: tapal scrape"
-    lines = [f"Tapal briefing - {len(df)} articles"]
-    for cat, g in df.groupby("category"):
+    lines = [f"Tapal briefing — {len(df)} articles"]
+    for cat, group in df.groupby("category"):
         label = cat or "other"
-        lines.append(f"\n### {label} ({len(g)})")
-        for _, a in g.iterrows():
-            when = a["published"] or ""
-            lines.append(f"- {a['title']} [{a['source']}, {when}] {a['link']}")
-            if a.get("summary_source") == "llm" and a.get("summary"):
-                lines.append(f"  AI summary: {a['summary']}")
-            elif a.get("snippet"):
-                lines.append(f"  {str(a['snippet'])[:160]}")
+        lines.append(f"\n### {label} ({len(group)})")
+        for _, row in group.iterrows():
+            when = row["published"] or ""
+            hook = hook_line(row)
+            lines.append(
+                f"- {row['title']} [{row['source']}, {when}]"
+                + (f" — {hook}" if hook else "")
+            )
     return "\n".join(lines)
 
 

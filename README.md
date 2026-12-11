@@ -16,17 +16,24 @@ A map-first local news tool for Goa. See a self-drawn Goa map (Plotly, no map ti
 
 ## Setup
 
+Requires **Python 3.11 or 3.12** (see `.python-version`). The pinned dependency set
+keeps pydantic, LiteLLM and ChromaDB mutually compatible — a newer pydantic breaks
+ChromaDB 1.5, and a newer LiteLLM needs pydantic 2.11+.
+
 ```bash
 git clone <repo>
 cd tapal
+python3.11 -m venv .venv && source .venv/bin/activate
 cp .env.example .env
 # Ollama is the default LLM provider. Start Ollama and pull the model:
 #   ollama serve
 #   ollama pull lfm3:1.7b   # Liquid LFM (default OLLAMA_TAG)
 # Edit .env if you want a different model or NVIDIA NIM instead.
-make install          # or: pip install -e . && pip install -r requirements.txt
-pip install -r requirements-dev.txt   # playwright (dev)
+make install          # installs the package plus the pinned requirements
 ```
+
+The dashboard, filters, briefing and insights all work without an LLM. If LiteLLM or
+ChromaDB cannot be imported, Tapal says so in the UI and keeps running.
 
 ### Scrape and enrich
 
@@ -45,7 +52,19 @@ streamlit run src/tapal/app.py
 make run
 ```
 
-Open http://localhost:8501. Use the sidebar filters (category, district, taluka, sentiment, time range) and click pins on the map. The side panel shows articles for the selected locality; Goa-wide articles appear in a separate list. Click "Scrape latest" to re-run all scrapers, enrich new articles, and refresh the map.
+Open http://localhost:8501. Four tabs:
+
+- **Map** — an immersive drawn map of Goa: graded ocean, luminous coastline, glowing
+  pins. Click a pin to dispatch its stories; the map zooms in and the pin starts a
+  pulse animation. The feed on the right shows one short hook line per story.
+- **Ask** — routed questions answered with SQL (with the generated query shown) and/or
+  semantic search over the article index.
+- **Briefing** — every story in one line each, grouped by category.
+- **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
+
+The sidebar holds the filters (category, district, taluka, sentiment, time range, search),
+the XP panel and the badge shelf. XP, level, daily streak and badges persist across
+restarts; `tapal progress` prints them from the terminal.
 
 ### Demo mode (no LLM, no scraping)
 
@@ -77,12 +96,15 @@ tapal export-gold --n 120   # stratified sample to .cache/gold.csv for manual la
 tapal eval-tagger --gold .cache/gold.csv   # per-method accuracy + precision/recall
 tapal debug-tag --n 10  # print prompt, raw output, parsed label per article
 tapal ask "Which taluka had the most crime news this week?"
-tapal brief --lang en # grouped by category, with links (English only)
+tapal brief --lang en # grouped by category, one hook line per story (English only)
+tapal brief --json   # the same briefing as structured JSON
+tapal insights       # hotspots, category mix, source health (no LLM)
+tapal progress       # XP, level, daily streak and badges
 tapal search "<text>" --debug   # raw distances, threshold, embedder, metric
 tapal check-models    # verify Ollama reachability and model tag
 tapal demo            # demo mode with synthetic data
-tapal reset --yes     # delete .cache/tapal.db and .cache/chroma
-tapal doctor          # database/index health summary
+tapal reset --yes     # delete .cache/tapal.db, .cache/chroma and the progress db
+tapal doctor          # database/index/progress health summary
 ```
 
 ## Architecture
@@ -176,5 +198,17 @@ Boundary files (`data/goa_state.geojson`, `data/goa_districts.geojson`, `data/go
 
 ## Stack
 
-Python 3.11, requests, BeautifulSoup4, feedparser, pandas, SQLite, Pydantic, LiteLLM, ChromaDB,
-Plotly, Streamlit, Typer, python-dotenv, pytest, Docker.
+Python 3.11/3.12, requests, BeautifulSoup4, feedparser, pandas, SQLite, Pydantic, LiteLLM,
+ChromaDB, Plotly, Streamlit, Typer, python-dotenv, pytest, Docker.
+
+### Dependency pins and why they exist
+
+| Pin | Reason |
+|-----|--------|
+| `pydantic>=2.0,<2.11` | ChromaDB 1.5 imports `BaseSettings` from pydantic; pydantic moved it to `pydantic-settings` in 2.11. |
+| `litellm>=1.60,<1.64` | Newer LiteLLM uses `typing_extensions.ReadOnly`, which pydantic 2.10 cannot model. |
+| `chromadb>=0.6,<1.6` | The on-disk index format is version specific. |
+
+The vector index is only a cache of the SQLite article table: if the Chroma directory was
+written by an incompatible version, Tapal detects it, discards it and rebuilds it
+automatically instead of failing.

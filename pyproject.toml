@@ -6,20 +6,27 @@ build-backend = "setuptools.build_meta"
 name = "tapal"
 version = "0.1.0"
 description = "Goa's news, dispatched on a map"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.13"
 dependencies = [
-    "requests",
-    "beautifulsoup4",
-    "feedparser",
-    "pandas",
-    "pydantic>=2.0",
-    "litellm",
-    "chromadb",
-    "plotly",
-    "streamlit",
-    "typer",
-    "python-dotenv",
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "feedparser>=6.0",
+    "pandas>=2.0",
+    # pydantic < 2.11: chromadb 1.5.x imports BaseSettings from pydantic,
+    # which moved to pydantic-settings in 2.11.
+    "pydantic>=2.0,<2.11",
+    # litellm < 1.64 works with pydantic 2.10.x; newer releases use
+    # typing_extensions.ReadOnly, which pydantic 2.10 cannot model.
+    "litellm>=1.60,<1.64",
+    "chromadb>=0.6,<1.6",
+    "plotly>=5.18",
+    "streamlit>=1.32",
+    "typer>=0.9",
+    "python-dotenv>=1.0",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4", "playwright>=1.40"]
 
 [project.scripts]
 tapal = "tapal.cli:app"

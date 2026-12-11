@@ -1,11 +1,15 @@
-requests
-beautifulsoup4
-feedparser
-pandas
-pydantic>=2.0
-litellm
-chromadb
-plotly
-streamlit
-typer
-python-dotenv
+requests>=2.31
+beautifulsoup4>=4.12
+feedparser>=6.0
+pandas>=2.0
+# pydantic is pinned below 2.11: chromadb 1.5.x imports BaseSettings from
+# pydantic itself, which pydantic moved to pydantic-settings in 2.11.
+pydantic>=2.0,<2.11
+# litellm is pinned to a release that works with pydantic 2.10.x; newer
+# releases use typing_extensions.ReadOnly, which pydantic 2.10 cannot model.
+litellm>=1.60,<1.64
+chromadb>=0.6,<1.6
+plotly>=5.18
+streamlit>=1.32
+typer>=0.9
+python-dotenv>=1.0

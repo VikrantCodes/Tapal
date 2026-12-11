@@ -10,13 +10,14 @@ local model cannot produce a usable label.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from tapal.classify_rules import classify, sentiment
 from tapal.config import CATEGORIES, ENRICH_MODEL, LLM_TIMEOUT, OLLAMA_API_BASE, OLLAMA_TAG
 from tapal.index import add_articles as index_add
 from tapal import tagger
-from tapal.llm import chat_completion
+from tapal.llm import _is_reasoning_leak, is_safe_summary, chat_completion
 from tapal.store import connect, get_articles
 
 logger = logging.getLogger("tapal.enrich")
@@ -46,10 +47,14 @@ def _summary_prompt(title: str, source: str, snippet: str) -> str:
 
 
 def _label_summary(title: str, source: str, snippet: str) -> tuple[str, str]:
-    """Return (summary, summary_source). LLM summary via LiteLLM; 'none' on failure."""
+    """Return (summary, summary_source). LLM summary via LiteLLM; 'none' on failure.
+
+    Rejects reasoning/prompt echoes and anything that is not a short sentence,
+    so a leaked prompt can never reach the UI.
+    """
     prompt = _summary_prompt(title, source, snippet)
     messages = [
-        {"role": "system", "content": "You write a one-sentence news summary."},
+        {"role": "system", "content": "You write one short sentence that tells the reader why this headline matters. No preamble, no explanation, max 25 words."},
         {"role": "user", "content": prompt},
     ]
     text = ""
@@ -58,10 +63,32 @@ def _label_summary(title: str, source: str, snippet: str) -> tuple[str, str]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("LLM summary call failed: %s", exc)
         text = ""
-    summary = (text or "").strip().strip('"\'')
+    summary = _clean_summary(text)
     if summary:
         return summary, "llm"
     return "", "none"
+
+
+def _clean_summary(text: str) -> str:
+    """Normalise a model summary and drop prompt/reasoning echoes."""
+    if not text:
+        return ""
+    s = " ".join(text.strip().split())
+    # Strip common preambles the model adds.
+    s = re.sub(r"^(here(?:'s| is) (?:a|the) (?:one[- ]sentence )?summary\s*[:\-]\s*)", "", s, flags=re.I)
+    s = re.sub(r"^(summary\s*[:\-]\s*)", "", s, flags=re.I)
+    s = s.strip().strip('"').strip()
+    if _is_reasoning_leak(s):
+        return ""
+    # Must be a single short sentence.
+    words = s.split()
+    if len(words) > 40:
+        return ""
+    if "\n" in s:
+        return ""
+    if not is_safe_summary(s, max_words=40):
+        return ""
+    return s
 
 
 def enrich_rows(articles: list[dict]) -> list[dict[str, Any]]:

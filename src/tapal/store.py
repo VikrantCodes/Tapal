@@ -301,6 +301,40 @@ def distinct(db_path: str | None = None, column: str = "category") -> list[str]:
     return [r[0] for r in rows]
 
 
+def repair_summaries(db_path: str | None = None) -> int:
+    """Clear stored summaries that are actually prompt/reasoning echoes.
+
+    A leaked summary (model reasoning rather than an answer) is set to empty
+    with summary_source='none' so the UI falls back to the clean snippet.
+    Returns the number of rows repaired.
+    """
+    from tapal.enrich import _clean_summary
+
+    db_path = db_path or config_db_path()
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, summary, summary_source FROM articles WHERE summary IS NOT NULL AND summary != ''"
+        ).fetchall()
+        fixed = 0
+        for rid, summary, summary_source in rows:
+            cleaned = _clean_summary(summary or "")
+            if not cleaned:
+                conn.execute(
+                    "UPDATE articles SET summary = NULL, summary_source = 'none' WHERE id = ?", (rid,)
+                )
+                fixed += 1
+            elif cleaned != summary:
+                conn.execute(
+                    "UPDATE articles SET summary = ? WHERE id = ?", (cleaned, rid)
+                )
+                fixed += 1
+        conn.commit()
+        return fixed
+    finally:
+        conn.close()
+
+
 def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> int:
     """Backfill location/category and re-clean snippets for stored articles.
 

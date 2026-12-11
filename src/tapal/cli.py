@@ -11,7 +11,7 @@ import sys
 import requests
 import typer
 
-from tapal.config import CATEGORIES, DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE, db_path, chroma_dir
+from tapal.config import BASE_DIR, CATEGORIES, DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE, db_path, chroma_dir
 from tapal.scrapers import run_all
 from tapal.store import clean_and_store, connect
 from tapal.enrich import enrich as run_enrich
@@ -45,9 +45,11 @@ def backfill(
     all_rows: bool = typer.Option(False, "--all", help="Recompute location/category for all rows, not only missing ones."),
 ):
     """Backfill locations and categories for stored articles using keyword rules."""
-    from tapal.store import backfill_locations
+    from tapal.store import backfill_locations, repair_summaries
     n = backfill_locations(all_rows=all_rows)
+    repaired = repair_summaries()
     typer.echo(f"backfilled location/category for {n} articles")
+    typer.echo(f"repaired {repaired} leaked/oversized summaries")
 
 
 @app.command()
@@ -217,21 +219,93 @@ def ask(q: str):
 
 
 @app.command()
-def brief(lang: str = "en"):
+def brief(
+    lang: str = "en",
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit the briefing as structured JSON."),
+):
     """Print a briefing grouped by category (en|hi|mr)."""
-    from tapal.brief import brief as _brief
+    from tapal.brief import brief as _brief, briefing_payload
     from tapal.llm import ollama_reachable
     if lang != "en" and not ollama_reachable():
         typer.echo("Notice: no LLM reachable — briefing shown in English only.")
+    if as_json:
+        import json as _json
+
+        typer.echo(_json.dumps(briefing_payload(), indent=2, default=str))
+        return
     typer.echo(_brief(lang))
 
 
 @app.command()
-def demo():
+def progress(
+    reset: bool = typer.Option(False, "--reset", help="Clear stored XP and badges."),
+):
+    """Show player progress: XP, level, streak and badges."""
+    from tapal import progress as progress_mod
+
+    if reset:
+        progress_mod.reset()
+        typer.echo("Progress reset.")
+        return
+    summary = progress_mod.progress_summary()
+    typer.echo(f"XP: {summary['xp']}")
+    typer.echo(f"Level: {summary['level']} ({summary['level_name']})")
+    typer.echo(f"Streak: {summary['streak']} day(s)")
+    typer.echo(
+        f"Localities explored: {summary['localities']}  "
+        f"articles opened: {summary['articles_opened']}"
+    )
+    typer.echo(
+        f"Badges: {summary['earned_count']}/{summary['total_badges']}"
+    )
+    for badge in summary["badges"]:
+        mark = "x" if badge["earned"] else " "
+        typer.echo(f"  [{mark}] {badge['label']} — {badge['hint']}")
+
+
+@app.command()
+def insights(
+    as_json: bool = typer.Option(False, "--json", help="Emit insights as JSON."),
+):
+    """Show dashboard insights: hotspots, category mix, timeline, source health."""
+    import json as _json
+
+    from tapal import insights as insights_mod
+
+    snapshot = insights_mod.dashboard_snapshot()
+    if as_json:
+        typer.echo(_json.dumps(snapshot, indent=2, default=str))
+        return
+    overview = snapshot["overview"]
+    typer.echo(f"Articles: {overview['total']}  located: {overview['located']} "
+               f"({overview['located_pct']}%)")
+    typer.echo(f"Sources: {overview['sources']}  localities: {overview['localities']}")
+    typer.echo("")
+    typer.echo("Hotspots:")
+    for row in snapshot["hotspots"]:
+        typer.echo(f"  {row['taluka']}: {row['count']} ({row['category']})")
+    typer.echo("")
+    typer.echo("Category mix:")
+    for row in snapshot["category_mix"]:
+        typer.echo(f"  {row['category']}: {row['count']} ({row['pct']}%)")
+    typer.echo("")
+    typer.echo("Sources:")
+    for row in snapshot["sources"]:
+        typer.echo(f"  {row['source']}: {row['count']} articles, "
+                   f"latest {row['latest'] or '-'}")
+
+
+
+@app.command()
+def demo(
+    port: int = typer.Option(8501, "--port", help="Port to serve the dashboard on."),
+):
     """Load the synthetic sample into .cache/demo.db and start the dashboard on it (demo mode, no LLM/scraping)."""
     os.environ["DEMO_MODE"] = "1"
     os.environ["DB_PATH"] = DEMO_DB
     os.environ["CHROMA_DIR"] = os.path.join(os.path.dirname(DEMO_DB), "chroma_demo")
+    os.environ["TAPAL_PROGRESS_DB"] = os.path.join(os.path.dirname(DEMO_DB), "progress_demo.db")
     if not os.path.exists(DEMO_SAMPLE):
         typer.echo(f"Sample file not found: {DEMO_SAMPLE}")
         raise typer.Exit(1)
@@ -241,12 +315,24 @@ def demo():
             rows.append(r)
     inserted = clean_and_store(rows)
     typer.echo(f"Loaded {len(inserted)} demo articles into {DEMO_DB}")
-    typer.echo("Starting dashboard in demo mode on http://localhost:8501 (Ctrl-C to stop)...")
+    typer.echo(f"Starting dashboard in demo mode on http://localhost:{port} (Ctrl-C to stop)...")
     env = dict(os.environ)
     env["DEMO_MODE"] = "1"
     env["DB_PATH"] = DEMO_DB
-    subprocess.run([sys.executable, "-m", "streamlit", "run", "src/tapal/app.py",
-                    "--server.port=8501", "--server.headless=true"], env=env)
+    env["CHROMA_DIR"] = os.path.join(os.path.dirname(DEMO_DB), "chroma_demo")
+    env["TAPAL_PROGRESS_DB"] = os.path.join(os.path.dirname(DEMO_DB), "progress_demo.db")
+    # Absolute path so the dashboard starts from any working directory.
+    app_path = os.path.join(BASE_DIR, "src", "tapal", "app.py")
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "streamlit", "run", app_path,
+            f"--server.port={port}", "--server.headless=true",
+        ],
+        env=env,
+    )
+    if result.returncode != 0:
+        typer.echo(f"Dashboard exited with code {result.returncode}")
+        raise typer.Exit(result.returncode)
 
 
 @app.command(name="check-models")
@@ -286,13 +372,22 @@ def check_models():
 
 
 @app.command()
-def reset(yes: bool = False):
+def reset(
+    yes: bool = False,
+    keep_progress: bool = typer.Option(
+        False, "--keep-progress", help="Do not delete the XP / badge database."),
+):
     """Delete .cache/tapal.db and .cache/chroma. Pass --yes to confirm."""
     if not yes:
         typer.echo("Refusing: pass --yes to confirm deletion.")
         raise typer.Exit(1)
+    from tapal.progress import progress_db_path
+
+    targets = [db_path(), chroma_dir()]
+    if not keep_progress:
+        targets.append(progress_db_path())
     removed = []
-    for p in (db_path(), chroma_dir()):
+    for p in targets:
         if os.path.exists(p):
             if os.path.isdir(p):
                 shutil.rmtree(p)
@@ -306,7 +401,8 @@ def reset(yes: bool = False):
 def doctor():
     """Print database and index health summary."""
     from tapal import index as tapal_index
-    from tapal.llm import ollama_reachable
+    from tapal.llm import llm_available, ollama_reachable
+    from tapal.progress import progress_db_path, progress_summary
     from tapal.store import get_articles
 
     df = get_articles()
@@ -338,6 +434,7 @@ def doctor():
     except Exception as exc:  # noqa: BLE001
         chroma_count = f"error: {exc}"
     reachable = ollama_reachable()
+    summary = progress_summary()
     typer.echo(f"DB: {db_path()}")
     typer.echo(f"articles: {total}")
     typer.echo(f"with category: {with_cat}")
@@ -348,8 +445,13 @@ def doctor():
     typer.echo(f"dateline_place: {dateline_counts or 'none'}")
     typer.echo(f"Chroma: {chroma_dir()}")
     typer.echo(f"chroma count: {chroma_count}")
+    typer.echo(f"ChromaDB importable: {tapal_index.chroma_available()}")
+    typer.echo(f"LiteLLM importable: {llm_available()}")
     typer.echo(f"fixture-like row present: {fixture_like}")
     typer.echo(f"Ollama reachable: {reachable}")
+    typer.echo(f"Progress DB: {progress_db_path()}")
+    typer.echo(f"XP: {summary['xp']} (level {summary['level']} {summary['level_name']}), "
+               f"badges {summary['earned_count']}/{summary['total_badges']}")
 
 
 if __name__ == "__main__":

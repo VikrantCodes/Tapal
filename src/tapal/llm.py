@@ -10,8 +10,6 @@ import logging
 import re
 import time
 
-import litellm
-
 from tapal.config import (
     ANSWER_MODEL,
     ENRICH_MODEL,
@@ -26,7 +24,24 @@ import requests
 
 logger = logging.getLogger("tapal.llm")
 
-litellm.drop_params = True
+# LiteLLM is imported lazily.  It is a heavy import with a wide dependency
+# tree, and a broken or missing install must never take the dashboard down:
+# the map, filters, briefing and insights all work without it.
+try:  # pragma: no cover - depends on the local environment
+    import litellm as _litellm
+
+    _litellm.drop_params = True
+    LLM_IMPORT_ERROR: str | None = None
+except Exception as exc:  # noqa: BLE001
+    _litellm = None
+    LLM_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
+    logger.warning("LiteLLM unavailable (%s) — LLM features are disabled", exc)
+
+
+def llm_available() -> bool:
+    """True when LiteLLM could be imported and is usable."""
+    return _litellm is not None
+
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 
@@ -45,11 +60,66 @@ def _api_key_for(model: str) -> str | None:
 
 
 def _extract_text(message) -> str:
-    """Combine content + reasoning_content and strip think blocks."""
+    """Return the model's final answer.
+
+    Only ``content`` is used.  For reasoning models (e.g. Liquid LFM) the
+    chain-of-thought arrives in ``reasoning_content`` while ``content`` holds
+    the answer; merging them would leak the prompt and internal reasoning into
+    the UI, so reasoning is deliberately discarded.
+    """
     content = getattr(message, "content", None) or ""
-    reasoning = getattr(message, "reasoning_content", None) or ""
-    text = (content + "\n" + reasoning).strip()
+    text = content.strip()
     return THINK_RE.sub("", text).strip()
+
+
+def _is_reasoning_leak(text: str) -> bool:
+    """True when text looks like the model's reasoning/prompt echo, not an answer."""
+    if not text:
+        return True
+    low = text.lower()
+    # Markers that betray the model's own voice wherever they appear.
+    anywhere = (
+        "we need to", "we must", "we should respond", "we are asked to",
+        "the user asks", "the user says", "user says",
+        "first case", "first example", "for the second example",
+        "let's parse", "let us parse", "according to the prompt",
+        "the instructions", "answer with exactly", "system prompt",
+        "i will produce", "i will summarize", "i will answer", "i'll produce",
+        "i'll summarize", "let me", "let us", "step by step", "think about",
+        "the prompt", "parse the instructions", "the instruction says",
+        "the question asks", "classify the", "as an ai", "language model",
+    )
+    # Structural markers that are only a leak when they lead the answer.
+    # Mid-sentence they are ordinary words ("the council will extract the
+    # samples", "a summary of the case"), so they must not be blocked.
+    at_start = (
+        "task:", "summary:", "output:", "json:", "reasoning:", "analysis:",
+        "conclusion:", "category:", "label:", "answer:", "response:",
+        "headline:", "snippet:", "title:", "explanation:",
+    )
+    if any(m in low for m in anywhere):
+        return True
+    stripped = low.lstrip(" \t\n\r\"'`*-•—:0123456789.")
+    return any(stripped.startswith(m) for m in at_start)
+
+
+def is_safe_summary(text: str, max_words: int = 40) -> bool:
+    """Return True if text passes all safety checks for UI display as a summary."""
+    if not text or not isinstance(text, str):
+        return False
+    cleaned = text.strip()
+    if not cleaned:
+        return False
+    if _is_reasoning_leak(cleaned):
+        return False
+    words = cleaned.split()
+    if len(words) > max_words:
+        return False
+    if "\n" in cleaned:
+        return False
+    if cleaned.startswith(("{", "[")):
+        return False
+    return True
 
 
 def _clean_json(text: str) -> str:
@@ -86,6 +156,10 @@ def chat_completion(
     """
     if temperature is None:
         temperature = 0.1 if json_mode or response_format else 0.3
+    if _litellm is None:
+        raise RuntimeError(
+            "LiteLLM is not available (" + (LLM_IMPORT_ERROR or "not installed") + ")"
+        )
     primary = _role_model(role)
     models = [primary, FALLBACK_MODEL] if FALLBACK_MODEL != primary else [primary]
     last_error: Exception | None = None
@@ -107,7 +181,12 @@ def chat_completion(
                     kwargs["response_format"] = response_format
                 elif json_mode:
                     kwargs["format"] = "json"
-                resp = litellm.completion(**kwargs)
+                # Reasoning models (Liquid LFM) emit chain-of-thought unless asked
+                # not to; keep the final answer in `content` and never surface the
+                # reasoning (it echoes the prompt back).
+                if model.startswith("ollama"):
+                    kwargs["extra_body"] = {"think": False}
+                resp = _litellm.completion(**kwargs)
                 text = _extract_text(resp.choices[0].message)
                 if text:
                     return text

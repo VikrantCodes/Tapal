@@ -1,0 +1,43 @@
+# Secrets and local configuration must never enter the image.
+.env
+.env.local
+.env.*.local
+.env.*.prod
+!.env.example
+
+# Local caches and databases (recreated inside the container).
+.cache/
+*.db
+*.sqlite3
+
+# Version control and tooling.
+.git/
+.gitignore
+.github/
+.idea/
+.vscode/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python build artefacts.
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tests and their artefacts.
+tests/
+.playwright-report/
+test-results/
+playwright/.output
+coverage/
+*.log
+
+# Local junk.
+.DS_Store
+.DS_Streamlit
+local

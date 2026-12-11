@@ -1,26 +1,44 @@
-.PHONY: install test lint run scrape enrich ask brief docker-up
+PYTHON ?= python3
+PIP    ?= $(PYTHON) -m pip
+
+.PHONY: install test lint run demo scrape enrich ask brief insights progress reset docker-up doctor
 
 install:
-	pip install -e ".[dev]"
-	pip install -r requirements.txt
+	$(PIP) install -e ".[dev]"
+	$(PIP) install -r requirements.txt
 
 test:
-	pytest
+	$(PYTHON) -m pytest -q
 
 run:
-	streamlit run src/tapal/app.py
+	$(PYTHON) -m streamlit run src/tapal/app.py
+
+demo:
+	$(PYTHON) -m tapal.cli demo
 
 scrape:
-	tapal scrape
+	$(PYTHON) -m tapal.cli scrape
 
 enrich:
-	tapal enrich
+	$(PYTHON) -m tapal.cli enrich
 
 ask:
-	tapal ask "$(q)"
+	$(PYTHON) -m tapal.cli ask "$(q)"
 
 brief:
-	tapal brief --lang en
+	$(PYTHON) -m tapal.cli brief --lang en
+
+insights:
+	$(PYTHON) -m tapal.cli insights
+
+progress:
+	$(PYTHON) -m tapal.cli progress
+
+reset:
+	$(PYTHON) -m tapal.cli reset --yes
+
+doctor:
+	$(PYTHON) -m tapal.cli doctor
 
 docker-up:
 	docker compose up

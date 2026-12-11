@@ -8,10 +8,14 @@ __pycache__/
 venv/
 .ipynb_checkpoints
 .DS_Store
-.DS_Streamlit
-pytest_cache/
+.pytest_cache/
 .playwright-report
 test-results/
 playwright/.output
 coverage/
 *.log
+local
+.DS_Streamlit
+.idea/
+.vscode/
+*.gold.csv

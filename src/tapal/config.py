@@ -71,12 +71,12 @@ CATEGORY_COLOURS = {
     "govt_scheme": "#3b82f6",
     "tourism": "#22c55e",
     "civic": "#a855f7",
-    "weather": "#14b8a6",
-    "politics": "#9ca3af",
+    "weather": "#06b6d4",
+    "politics": "#6366f1",
     "economy": "#845ec2",
     "environment": "#14b8a6",
     "culture_sports": "#f6bd60",
-    "other": "#000000",
+    "other": "#94a3b8",
 }
 
 SENTIMENTS = [-1, 0, 1]
@@ -128,6 +128,29 @@ LAND_COLOUR = "#f5f1e6"
 BORDER_COLOUR = "#888888"
 SEA_COLOUR = "#dbeafe"
 DEFAULT_ZOOM = 1.6
+
+# --- Immersive map palette -------------------------------------------------
+# Deep-ocean backdrop with a teal horizon glow, a warm sand landmass and a
+# luminous coastline.  The map draws its own depth: a stacked land extrusion,
+# a soft outer halo, luminous pins and an animated pulse on the active pin.
+SEA_DEEP = "#071a3d"
+SEA_MID = "#0d2f5e"
+SEA_HORIZON = "#155e8a"
+SEA_SHALLOW = "#1b7fa8"
+LAND_TOP = "#f7ecd4"
+LAND_MID = "#ead7ae"
+LAND_DEEP = "#c9ad7d"
+LAND_EDGE = "#a8875a"
+COAST_GLOW = "#38bdf8"
+COAST_GLOW_SOFT = "rgba(56,189,248,0.18)"
+TALUKA_LINE = "rgba(255,255,255,0.22)"
+TALUKA_LINE_STRONG = "rgba(255,255,255,0.45)"
+DISTRICT_LINE = "#7dd3fc"
+LABEL_INK = "#e2e8f0"
+LABEL_INK_DIM = "rgba(226,232,240,0.55)"
+PIN_RING = "#f8fafc"
+PIN_SELECT = "#fbbf24"
+
 
 @lru_cache
 def config() -> dict:

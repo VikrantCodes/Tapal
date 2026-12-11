@@ -1,11 +1,82 @@
 # Tapal (टपाल): Tasks (do in order, commit after each)
 
-- [ ] T1 Scaffold: layout, pyproject.toml, requirements.txt, config.py, data/places.json, .gitignore, .env.example, Makefile, README stub
-- [ ] T2 geo.py + scripts/get_goa_geo.py + goa_fallback.json + mapview.py. Test: test_geo.py. Smoke check: render a static map of Goa with pins
-- [ ] T3 scrapers (inspect each site first, prefer RSS) + places.py + store.py. Tests on saved HTML fixtures. Run a real scrape
-- [ ] T4 llm.py + enrich.py (Pydantic, retry). Test: test_enrich.py with a fake LLM
-- [ ] T5 app.py: map, filters, side panel, "Scrape latest" button. Run on real data
-- [ ] T6 sqlqa.py + router.py + Ask box. Tests: test_guard.py, test_router.py
-- [ ] T7 index.py + brief.py + cli.py (keep minimal if short on time)
-- [ ] T8 Dockerfile, docker-compose.yml, README (mermaid diagram, map screenshot, example Q&A, scraping ethics note)
-- [ ] T9 Run pytest, git push, add topics: goa, web-scraping, rag, litellm, nvidia-nim, plotly, news-analytics
+## Foundation
+
+- [x] T1 Scaffold: layout, pyproject.toml, requirements.txt, config.py, data/places.json, .gitignore, .env.example, Makefile, README stub
+- [x] T2 geo.py + scripts/get_goa_geo.py + goa_fallback.json + mapview.py. Test: test_geo.py. Smoke check: render a static map of Goa with pins
+- [x] T3 scrapers (inspect each site first, prefer RSS) + places.py + store.py. Tests on saved HTML fixtures. Run a real scrape
+- [x] T4 llm.py + enrich.py (Pydantic, retry). Test: test_enrich.py with a fake LLM
+- [x] T5 app.py: map, filters, side panel, "Scrape latest" button. Run on real data
+- [x] T6 sqlqa.py + router.py + Ask box. Tests: test_guard.py, test_router.py
+- [x] T7 index.py + brief.py + cli.py (keep minimal if short on time)
+- [x] T8 Dockerfile, docker-compose.yml, README (mermaid diagram, map screenshot, example Q&A, scraping ethics note)
+- [x] T9 Run pytest, git push, add topics: goa, web-scraping, rag, litellm, nvidia-nim, plotly, news-analytics
+
+## Safety pass — no LLM prompt may reach the UI
+
+- [x] T10 `llm.is_safe_summary()`: blocklist reasoning/prompt echoes, enforce length and structure
+- [x] T11 `enrich._clean_summary()` applies the same rules at write time
+- [x] T12 `store.repair_summaries()` retro-fixes leaked rows; wired into `tapal backfill`
+- [x] T13 Gate every render path (feed card, briefing, ask) behind the validator
+
+## Hook lines — one short line per story
+
+- [x] T14 New `hooks.py`: `hook_line()` picks the safest source (summary → snippet → headline)
+- [x] T15 Cap to 132 chars / 22 words; strip boilerplate and editorial fillers
+- [x] T16 `brief.py` refactored onto `hooks.py`; CLI and dashboard share one implementation
+
+## Immersive map
+
+- [x] T17 Graded ocean built from scaled copies of the land polygon (shallow → abyssal)
+- [x] T18 Land extrusion: nine offset slices reading as a raised plateau with a shadow
+- [x] T19 Luminous coast: beach rim, wide glow, crisp shoreline
+- [x] T20 Taluka fills tinted by dominant category; active filter glows amber
+- [x] T21 Pin halos (three concentric glow rings) and √-scaled cores
+- [x] T22 Declutter labels: talukas always, localities only when selected or busy
+- [x] T23 Pulse animation: 22 Plotly frames + play control on the selected pin
+- [x] T24 650 ms `cubic-in-out` axis transition on selection zoom
+
+## UI design system
+
+- [x] T25 One injected CSS block: palette, typography, spacing, panels, chips, badges
+- [x] T26 Hero strip: live counters, stacked category-mix bar, top categories
+- [x] T27 3D story cards: perspective, hover tilt, press reset, entrance animation
+- [x] T28 Sidebar: XP panel, grouped filters, reset, source health
+- [x] T29 Briefing tab as hook-line link cards grouped by category
+- [x] T30 Pulse tab: hotspots, category mix, source health, 7-day activity, sentiment
+- [x] T31 Escape all dynamic strings before HTML injection
+
+## Backend
+
+- [x] T32 New `insights.py`: overview, hotspots, category mix, timeline, sources, sentiment
+- [x] T33 New `progress.py`: persisted XP, six levels, daily streak, seven badges
+- [x] T34 Wire player events (pin, locality, article, category, briefing) into the UI
+- [x] T35 CLI: `tapal insights`, `tapal progress`, `tapal brief --json`
+
+## Docs and release
+
+- [x] T36 Update `requirements.md` with FR14–FR22 and NFR6–NFR9
+- [x] T37 Update `design.md` with the map layers, hook lines, safety, gamification, UI system
+- [x] T38 Update `tasks.md` (this file)
+- [x] T39 `.gitignore` hardened; stray files untracked
+- [x] T40 Verify: syntax, imports, backend smoke tests, map render check
+
+## Hardening pass — bugs found and fixed
+
+- [x] T41 Dependency matrix: pin `pydantic<2.11` (ChromaDB 1.5 needs `pydantic.BaseSettings`), `litellm<1.64` (newer needs pydantic 2.11+). Mirror the pins in `requirements.txt` and `pyproject.toml`
+- [x] T42 LiteLLM import made lazy; `llm_available()` lets the dashboard run without it
+- [x] T43 ChromaDB import made lazy; the Ask tab degrades to SQL-only when it is missing
+- [x] T44 Vector index self-heals: an unusable on-disk index is discarded and rebuilt from SQLite (cache-clear needed because Chroma caches clients per path)
+- [x] T45 Chroma telemetry disabled and the Settings object made a module-level singleton (identical settings for every client)
+- [x] T46 Fix `TypeError` when a stored locality is missing from `places.json` — such pins are skipped, not fatal
+- [x] T47 Fix `StreamlitWidgetAlreadyInstantiatedError` — the filter reset is now an `on_click` callback
+- [x] T48 Stop XP inflation: briefing and category events are idempotent per session
+- [x] T49 `uirevision` now tracks the selection so the programmatic zoom is not overridden by Plotly
+- [x] T50 Leak markers split into "anywhere" and "at start" so real news summaries are no longer rejected
+- [x] T51 Migrate the removed `use_container_width` API to `width="stretch"`
+- [x] T52 Replace `__import__("math")` with a proper import
+- [x] T53 `.dockerignore` added: `.env` and local caches no longer enter the image
+- [x] T54 `tapal demo` uses an absolute app path, checks the exit code and isolates the progress DB
+- [x] T55 `tapal reset` also clears the progress DB; `tapal doctor` reports import availability and progress
+- [x] T56 `.python-version` and a `Makefile` that uses one interpreter for every target
+- [x] T57 Regression tests (`tests/test_regressions.py`) pinning each fixed defect

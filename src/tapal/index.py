@@ -11,11 +11,27 @@ import os
 import re
 from typing import Any
 
-import chromadb
-
 from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TIMEOUT, OLLAMA_API_BASE, RAG_LOOSE, RAG_STRICT
 
 logger = logging.getLogger("tapal.index")
+
+# ChromaDB is imported lazily.  It is a heavy import with a large dependency
+# tree, and the dashboard (map, filters, briefing, insights) must keep working
+# when it is missing or broken — only the Ask tab's RAG path needs it.
+try:  # pragma: no cover - depends on the local environment
+    import chromadb as _chromadb
+
+    CHROMA_IMPORT_ERROR: str | None = None
+except Exception as exc:  # noqa: BLE001
+    _chromadb = None
+    CHROMA_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
+    logger.warning("ChromaDB unavailable (%s) — the RAG path is disabled", exc)
+
+
+def chroma_available() -> bool:
+    """True when ChromaDB could be imported and is usable."""
+    return _chromadb is not None
+
 
 _COLLECTION_NAME = "articles"
 _COSINE_METADATA = {"hnsw:space": "cosine"}
@@ -40,17 +56,98 @@ def _reset_collection() -> None:
     _collection = None
 
 
+def _make_settings():
+    """Build the Chroma settings once, with telemetry disabled.
+
+    The same instance is reused for every client: Chroma keys its client
+    cache by a settings identifier, so building a new Settings object each
+    time would make it believe two different clients exist for one path.
+    """
+    if _chromadb is None:
+        return None
+    try:
+        return _chromadb.Settings(anonymized_telemetry=False)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+_CHROMA_SETTINGS = _make_settings()
+
+
+def _client(chroma_dir: str):
+    """Create a persistent Chroma client."""
+    if _CHROMA_SETTINGS is not None:
+        return _chromadb.PersistentClient(path=chroma_dir, settings=_CHROMA_SETTINGS)
+    return _chromadb.PersistentClient(path=chroma_dir)
+
+
+def _wipe(chroma_dir: str) -> None:
+    """Delete the vector directory and drop any cached client for it.
+
+    The index is a cache and can always be rebuilt from SQLite.  Chroma keeps
+    a process-wide client cache keyed by path, so the cache has to be cleared
+    too — otherwise the next client would reuse the broken handle and fail
+    with the very error we are recovering from.
+    """
+    import shutil
+
+    try:
+        shutil.rmtree(chroma_dir, ignore_errors=True)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from chromadb.api.shared_system_client import SharedSystemClient
+
+        SharedSystemClient.clear_system_cache()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def get_collection():
+    """Return the article collection, healing an unusable index on the way.
+
+    The vector index is a derived cache of the SQLite article table.  If the
+    on-disk directory was written by an incompatible Chroma version (or is
+    otherwise corrupt), it is discarded and rebuilt from SQLite instead of
+    failing the whole RAG path.
+    """
     global _collection
-    if _collection is None:
-        chroma_dir = config_chroma_dir()
-        os.makedirs(chroma_dir, exist_ok=True)
-        client = chromadb.PersistentClient(path=chroma_dir)
+    if _collection is not None:
+        return _collection
+    if _chromadb is None:
+        raise RuntimeError(
+            "ChromaDB is not available ("
+            + (CHROMA_IMPORT_ERROR or "not installed")
+            + ")"
+        )
+    chroma_dir = config_chroma_dir()
+    os.makedirs(chroma_dir, exist_ok=True)
+    try:
+        client = _client(chroma_dir)
         try:
             _collection = client.get_collection(_COLLECTION_NAME)
-        except Exception:
-            _collection = client.create_collection(_COLLECTION_NAME, metadata=_COSINE_METADATA)
-    return _collection
+        except Exception:  # noqa: BLE001 - collection simply does not exist yet
+            _collection = client.create_collection(
+                _COLLECTION_NAME, metadata=_COSINE_METADATA
+            )
+        return _collection
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Vector index at %s is unusable (%s); rebuilding from SQLite",
+            chroma_dir, exc,
+        )
+        _collection = None
+        _wipe(chroma_dir)
+        os.makedirs(chroma_dir, exist_ok=True)
+        client = _client(chroma_dir)
+        _collection = client.create_collection(
+            _COLLECTION_NAME, metadata=_COSINE_METADATA
+        )
+        try:
+            rebuild()
+        except Exception as rebuild_exc:  # noqa: BLE001
+            logger.warning("Vector index rebuild failed: %s", rebuild_exc)
+        return _collection
 
 
 def collection_metric_name() -> str:
@@ -335,12 +432,23 @@ def rebuild(db_path: str | None = None) -> tuple[int, int, str]:
     # Recreate the collection with cosine distance so rebuild always uses it.
     global _collection
     _collection = None
-    client = chromadb.PersistentClient(path=config_chroma_dir())
+    chroma_dir = config_chroma_dir()
+    os.makedirs(chroma_dir, exist_ok=True)
     try:
-        client.delete_collection(_COLLECTION_NAME)
-    except Exception:  # noqa: BLE001
-        pass
-    col = client.create_collection(_COLLECTION_NAME, metadata=_COSINE_METADATA)
+        client = _client(chroma_dir)
+        try:
+            client.delete_collection(_COLLECTION_NAME)
+        except Exception:  # noqa: BLE001
+            pass
+        col = client.create_collection(_COLLECTION_NAME, metadata=_COSINE_METADATA)
+    except Exception as exc:  # noqa: BLE001
+        # The on-disk index is unreadable (e.g. written by another Chroma
+        # version).  It is only a cache, so discard it and start clean.
+        logger.warning("Discarding unusable vector index at %s (%s)", chroma_dir, exc)
+        _wipe(chroma_dir)
+        os.makedirs(chroma_dir, exist_ok=True)
+        client = _client(chroma_dir)
+        col = client.create_collection(_COLLECTION_NAME, metadata=_COSINE_METADATA)
     _collection = col
 
     total = 0
@@ -413,7 +521,7 @@ def calibrate_rag(probes_path: str = "data/rag_probes.json", demo_csv: str = "da
             demo_rows.append(r)
 
     tmpdir = tempfile.mkdtemp(prefix="tapal-calibrate-")
-    client = chromadb.PersistentClient(path=tmpdir)
+    client = _chromadb.PersistentClient(path=tmpdir)
     col = client.create_collection("calibrate", metadata=_COSINE_METADATA)
 
     ids = [str(i) for i in range(len(demo_rows))]

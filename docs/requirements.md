@@ -20,6 +20,15 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - FR11 Ask box: a router picks sql, rag or both. SQL path is text-to-SQL with a SELECT-only guard. RAG path uses Chroma (default embedder) over title + snippet. Shows the SQL used, a result table and article links.
 - FR12 CLI (Typer): `tapal scrape`, `tapal enrich`, `tapal ask "<q>"`, `tapal brief --lang en|hi|mr`. The briefing is grouped by category with links.
 - FR13 All LLM calls go through LiteLLM. Model names come from env/config, never hardcoded.
+- FR14 Safe summaries: no LLM prompt, instruction or reasoning text may ever reach the UI. `tapal.llm.is_safe_summary()` validates every candidate against a blocklist of reasoning markers (`we need to`, `according to the prompt`, `task:`, `let me`, …) plus length/structure limits. `tapal.enrich._clean_summary()` applies the same rules at write time and `tapal.store.repair_summaries()` retro-fixes rows already in the database.
+- FR15 Hook lines: every story is summarised by one short, precise line (≤132 chars, ≤22 words) instead of a paragraph. `tapal.hooks.hook_line()` builds it from the safest source available — validated LLM summary, else the first sentence of the snippet, else the headline. The CLI briefing and the dashboard share this single implementation.
+- FR16 Immersive map: the map is drawn in nine layers (graded ocean, land extrusion, luminous coast, taluka fills, district borders, pin halos, pin cores, decluttered labels, pulse animation). The ocean is generated from scaled copies of the land polygon so the water follows Goa's real coastline, grading from turquoise shallows to abyssal blue. The land is a stack of nine offset slices so the state reads as a raised plateau with a shadow.
+- FR17 Map motion: selecting a locality animates the view (650 ms `cubic-in-out` axis transition), highlights the pin with a halo ring and a larger core, and arms a 22-frame Plotly pulse animation with a play control. Pin halos breathe via concentric glow rings.
+- FR18 3D feed cards: story cards use CSS `perspective`/`transform-style: preserve-3d`, lifting and tilting on hover with a press-state reset and an entrance animation. Hooks slide on hover, category chips are colour-coded, and the active story carries a "Active on map" tag.
+- FR19 Dashboard pulse: a fourth tab reports hotspots, category mix, source health, seven-day activity and sentiment split. All aggregates come from `tapal.insights` — plain read-only SQL, no LLM.
+- FR20 Gamification: XP, level, daily streak and badges persist across sessions in a separate SQLite database (`tapal.progress`), so progress survives a Streamlit restart. Events tracked: map pins opened, localities visited, articles read, categories filtered, briefing read. Seven badges are defined with hints.
+- FR21 Briefing cards: the dashboard briefing renders each story as a link card (headline, hook line, source, time, locality) grouped by category, while `tapal brief --json` exposes the same structure for scripting.
+- FR22 Design system: a single injected CSS block defines the palette, typography (Inter + Playfair Display), spacing, card, chip, badge and panel styles so the whole dashboard stays visually consistent.
 
 ## Non-functional
 - NFR1 Retry with exponential backoff on 429 and 5xx.
@@ -27,6 +36,16 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR3 `docker compose up` starts the dashboard.
 - NFR4 Core dependencies stay light (no torch).
 - NFR5 The UI shows a disclaimer: summaries are AI generated, check the source link.
+- NFR6 The dashboard must render with no LLM and no network: demo mode disables scraping and every LLM-backed path degrades to a warning.
+- NFR7 Rendering budget: the map figure must stay under ~120 traces and build in well under a second so Streamlit reruns stay snappy.
+- NFR8 All user-facing strings are HTML-escaped before injection, so a hostile headline cannot break the layout.
+- NFR9 New modules stay dependency-light: `hooks`, `insights` and `progress` use only the standard library, pandas and SQLite.
+- NFR10 The dashboard must start without a working LLM or vector index. LiteLLM and ChromaDB are imported lazily; if either is missing the UI states so and every other feature keeps working.
+- NFR11 The dependency set must be installable and mutually consistent: `pydantic<2.11` (ChromaDB 1.5 needs `pydantic.BaseSettings`), `litellm<1.64` (newer releases need pydantic 2.11+). The pins live in both `requirements.txt` and `pyproject.toml`.
+- NFR12 The vector index is a cache, not a source of truth. An index written by an incompatible Chroma version must be detected, discarded and rebuilt from SQLite automatically.
+- NFR13 No secret may reach a container image: `.dockerignore` excludes `.env`, local databases and caches.
+- NFR14 Widget-bound session state may only be mutated from a callback. A filter reset must never raise `StreamlitWidgetAlreadyInstantiatedError`.
+- NFR15 Scoring events must be idempotent. Streamlit re-renders every tab on each rerun, so "read the briefing" or "filter by category" may not award XP more than once.
 
 ## Out of scope
 Google Maps or any map API, Google News, auth, full-article scraping, street-level geocoding, deployment, LoRA/Jupyter (optional Colab after the push).
@@ -38,3 +57,12 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - "Which taluka had the most crime news this week?" returns SQL and a table.
 - `pytest` passes: place matching, dedupe, JSON validation, SQL guard, filter builder, projection, scraper parsing on saved HTML fixtures, router with a fake LLM.
 - README has setup, a map screenshot, an architecture diagram and a scraping-ethics note.
+- No LLM prompt or reasoning text is rendered anywhere in the dashboard or the CLI briefing.
+- Every story in the dashboard shows exactly one hook line of at most 132 characters.
+- The map renders the ocean gradient, land extrusion, luminous coast and glowing pins; selecting a locality arms the pulse animation and zooms the view.
+- `tapal progress` prints XP, level, streak and badge status; progress survives a process restart.
+- `tapal insights` prints hotspots, category mix and source health without calling an LLM.
+- The dashboard loads and stays usable with no LLM and no vector index, reporting what is unavailable.
+- A fresh install from `requirements.txt` yields a working LiteLLM + ChromaDB + pydantic set.
+- The Docker image builds, starts, and contains no `.env`.
+- Resetting the filters does not raise, and XP does not grow when the page is merely re-rendered.
