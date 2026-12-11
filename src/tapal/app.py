@@ -167,10 +167,10 @@ def main() -> None:
                 with st.container(border=True):
                     st.markdown(f"### {a['title']}")
                     st.caption(f"{a['source']} \u00b7 {a['published'] or ''} \u00b7 {a.get('category') or ''}")
-                    if a.get("summary"):
-                        st.write(a["summary"])
+                    if a.get("summary_source") == "llm" and a.get("summary"):
+                        st.write("AI summary: " + str(a["summary"]))
                     elif a.get("snippet"):
-                        st.write(a["snippet"])
+                        st.write(str(a["snippet"])[:160])
                     if a.get("link"):
                         st.link_button("Open source", a["link"], use_container_width=True)
         else:
@@ -180,10 +180,10 @@ def main() -> None:
                 with st.container(border=True):
                     st.markdown(f"### {a['title']}  \u00b7 {a.get('locality') or 'Goa-wide'}")
                     st.caption(f"{a['source']} \u00b7 {a['published'] or ''}")
-                    if a.get("summary"):
-                        st.write(a["summary"])
+                    if a.get("summary_source") == "llm" and a.get("summary"):
+                        st.write("AI summary: " + str(a["summary"]))
                     elif a.get("snippet"):
-                        st.write(a["snippet"])
+                        st.write(str(a["snippet"])[:160])
                     if a.get("link"):
                         st.link_button("Open source", a["link"], use_container_width=True)
             if st.session_state.selected_locality is None and not df.empty:

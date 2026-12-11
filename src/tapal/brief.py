@@ -16,6 +16,10 @@ def _render(df, lang: str) -> str:
         for _, a in g.iterrows():
             when = a["published"] or ""
             lines.append(f"- {a['title']} [{a['source']}, {when}] {a['link']}")
+            if a.get("summary_source") == "llm" and a.get("summary"):
+                lines.append(f"  AI summary: {a['summary']}")
+            elif a.get("snippet"):
+                lines.append(f"  {str(a['snippet'])[:160]}")
     text = "\n".join(lines)
     if lang != "en":
         try:

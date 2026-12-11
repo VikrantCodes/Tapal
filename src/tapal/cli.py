@@ -11,7 +11,7 @@ import sys
 import requests
 import typer
 
-from tapal.config import DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE, db_path, chroma_dir
+from tapal.config import CATEGORIES, DEMO_DB, DEMO_MODE, DEMO_SAMPLE, ENRICH_MODEL, ROUTER_MODEL, ANSWER_MODEL, FALLBACK_MODEL, OLLAMA_API_BASE, db_path, chroma_dir
 from tapal.scrapers import run_all
 from tapal.store import clean_and_store, connect
 from tapal.enrich import enrich as run_enrich
@@ -41,18 +41,27 @@ def index():
 
 
 @app.command()
-def backfill():
+def backfill(
+    all_rows: bool = typer.Option(False, "--all", help="Recompute location/category for all rows, not only missing ones."),
+):
     """Backfill locations and categories for stored articles using keyword rules."""
     from tapal.store import backfill_locations
-    n = backfill_locations()
+    n = backfill_locations(all_rows=all_rows)
     typer.echo(f"backfilled location/category for {n} articles")
 
 
 @app.command()
-def enrich():
-    """Tag stored articles with category, locality, sentiment, summary via LiteLLM/NIM."""
-    n = run_enrich()
+def enrich(retry_rules: bool = False):
+    """Tag stored articles via single-label LLM classification (ENRICH_MODEL only)."""
+    n = run_enrich(retry_rules=retry_rules)
     typer.echo(f"enriched {n} articles")
+
+
+@app.command()
+def eval_tagger():
+    """Compare the LLM single-label classifier vs keyword rules on the DB."""
+    from tapal.enrich import eval_tagger as _eval
+    typer.echo(_eval())
 
 
 @app.command()
@@ -75,7 +84,29 @@ def ask(q: str):
                 for row in rows[:20]:
                     typer.echo(dict(zip(columns, row)))
             else:
-                typer.echo("No results.")
+                place, taluka = sqlqa.extract_place(q)
+                place_name = place or taluka
+                if place_name:
+                    typer.echo(f"No articles for {place_name}.")
+                # relaxed count + explanation
+                cat = next((c for c in CATEGORIES if c in q.lower()), None)
+                if cat:
+                    c2, r2 = sqlqa.run_sql("SELECT COUNT(*) AS n FROM articles WHERE category = ?", (cat,))
+                    overall = r2[0][0]
+                    c3, r3 = sqlqa.run_sql(
+                        "SELECT COUNT(*) AS n FROM articles WHERE category = ? AND taluka IS NOT NULL", (cat,)
+                    )
+                    with_taluka = r3[0][0]
+                    tw = ""
+                    if "this week" in q.lower():
+                        tw = " in the last 7 days"
+                    elif "this month" in q.lower():
+                        tw = " in the last 30 days"
+                    typer.echo(
+                        f"0 {cat} articles{tw} ({overall} overall, {with_taluka} with a taluka)"
+                    )
+                else:
+                    typer.echo("No results.")
         except ValueError as exc:
             # show the generated SQL and the reason on guard/SQLite failure
             typer.echo(f"SQL path failed: {exc}")
@@ -200,6 +231,14 @@ def doctor():
     total = len(df)
     with_cat = int(df["category"].notna().sum()) if total else 0
     with_sum = int(df["summary"].notna().sum()) if total else 0
+    tag_counts = {}
+    if total:
+        for src, n in df["tag_source"].fillna("none").value_counts().items():
+            tag_counts[str(src)] = int(n)
+    summary_counts = {}
+    if total:
+        for src, n in df["summary_source"].fillna("none").value_counts().items():
+            summary_counts[str(src)] = int(n)
     fixture_like = bool(df["title"].astype(str).str.contains("New farmer scheme", case=False, na=False).any())
     try:
         col = tapal_index.get_collection()
@@ -211,7 +250,13 @@ def doctor():
     typer.echo(f"articles: {total}")
     typer.echo(f"with category: {with_cat}")
     typer.echo(f"with summary: {with_sum}")
+    typer.echo(f"tag_source: {tag_counts or 'none'}")
+    typer.echo(f"summary_source: {summary_counts or 'none'}")
     typer.echo(f"Chroma: {chroma_dir()}")
     typer.echo(f"chroma count: {chroma_count}")
     typer.echo(f"fixture-like row present: {fixture_like}")
     typer.echo(f"Ollama reachable: {reachable}")
+
+
+if __name__ == "__main__":
+    app()

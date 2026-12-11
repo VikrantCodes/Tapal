@@ -34,9 +34,21 @@ CREATE TABLE IF NOT EXISTS articles (
     lon REAL,
     sentiment INTEGER,
     summary TEXT,
-    fetched_at TEXT NOT NULL
+    fetched_at TEXT NOT NULL,
+    tag_source TEXT,
+    summary_source TEXT
 );
 """
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add provenance columns to pre-existing databases (safe, idempotent)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(articles)")}
+    if "tag_source" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN tag_source TEXT")
+    if "summary_source" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN summary_source TEXT")
+    conn.commit()
 
 
 def connect(db_path: str | None = None) -> sqlite3.Connection:
@@ -44,7 +56,7 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     os_makedirs(db_path)
     conn = sqlite3.connect(db_path)
     conn.execute(CREATE_SQL)
-    conn.commit()
+    _migrate(conn)
     return conn
 
 
@@ -130,8 +142,7 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
             seen_links.add(link)
             seen_titles.append(title)
             category = row.get("category") or classify(title, row.get("snippet") or "")
-            text = f"{title} {row.get('snippet') or ''}"
-            place_name = match_place(text)
+            place_name = match_place(title, row.get("snippet") or "")
             if place_name:
                 p = place_by_name(place_name)
                 location = {
@@ -155,6 +166,8 @@ def clean_and_store(articles: list[dict[str, Any]], db_path: str | None = None) 
                     "sentiment": row.get("sentiment"),
                     "summary": row.get("summary"),
                     "fetched_at": now,
+                    "tag_source": "rules",
+                    "summary_source": "none",
                 }
             )
         if not new_rows:
@@ -241,7 +254,7 @@ def get_articles(
     db_path: str | None = None,
 ) -> pd.DataFrame:
     where, params = filter_sql(category, district, taluka, locality, sentiment, time_range, search)
-    sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary FROM articles {where} ORDER BY {order_by}"
+    sql = f"SELECT id, title, source, published, snippet, link, category, locality, taluka, district, lat, lon, sentiment, summary, tag_source, summary_source FROM articles {where} ORDER BY {order_by}"
     conn = connect(db_path)
     try:
         df = pd.read_sql_query(sql, conn, params=params)
@@ -277,8 +290,12 @@ def distinct(db_path: str | None = None, column: str = "category") -> list[str]:
     return [r[0] for r in rows]
 
 
-def backfill_locations(db_path: str | None = None) -> int:
-    """Backfill location/category and re-clean snippets for stored articles."""
+def backfill_locations(db_path: str | None = None, all_rows: bool = False) -> int:
+    """Backfill location/category and re-clean snippets for stored articles.
+
+    When all_rows is True, recompute location and rule category for every row,
+    not only ones with missing values.
+    """
     db_path = db_path or config_db_path()
     from tapal.classify_rules import classify
     from tapal.places import load_places, match_place, place_by_name
@@ -286,9 +303,12 @@ def backfill_locations(db_path: str | None = None) -> int:
     places = load_places()
     conn = connect(db_path)
     try:
-        rows = conn.execute(
-            "SELECT id, title, snippet, category, locality FROM articles"
-        ).fetchall()
+        if all_rows:
+            rows = conn.execute("SELECT id, title, snippet, category, locality FROM articles").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, title, snippet, category, locality FROM articles WHERE locality IS NULL OR locality = 'Goa-wide' OR category IS NULL OR category = '' OR tag_source IS NULL"
+            ).fetchall()
         updated = 0
         for rid, title, snippet, category, locality in rows:
             updates: list[str] = []
@@ -297,14 +317,20 @@ def backfill_locations(db_path: str | None = None) -> int:
             if cleaned is not None and cleaned != (snippet or ""):
                 updates.append("snippet = ?")
                 params.append(cleaned)
-            place_name = match_place(f"{title or ''} {snippet or ''}")
-            if place_name and (not locality or locality == "Goa-wide"):
+            place_name = match_place(title, snippet)
+            if place_name and (all_rows or not locality or locality == "Goa-wide"):
                 p = place_by_name(place_name, places)
                 updates.extend(["locality = ?", "taluka = ?", "district = ?", "lat = ?", "lon = ?"])
                 params.extend([p["name"], p["taluka"], p["district"], p["lat"], p["lon"]])
-            if (not category or category == "") and classify(title, snippet) != "other":
-                updates.append("category = ?")
-                params.append(classify(title, snippet))
+            cat = classify(title, snippet)
+            if all_rows or (not category or category == ""):
+                if cat != "other":
+                    updates.append("category = ?")
+                    params.append(cat)
+                updates.append("tag_source = ?")
+                params.append("rules")
+                updates.append("summary_source = ?")
+                params.append("none")
             if updates:
                 conn.execute(
                     f"UPDATE articles SET {', '.join(updates)} WHERE id = ?",
