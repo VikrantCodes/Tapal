@@ -55,11 +55,13 @@ def llm_available() -> bool:
     """True when the configured provider can be used.
 
     Only the LiteLLM provider needs the optional import; LM Studio and
-    Ollama work without it.
+    Ollama work without it.  The provider is resolved exactly as
+    :func:`tapal.providers.get_provider` resolves it, so the two can never
+    disagree about which backend is active.
     """
-    from tapal.config import MODEL_PROVIDER
+    from tapal.providers import active_provider_name
 
-    if (MODEL_PROVIDER or "").strip().lower() == "litellm":
+    if active_provider_name() == "litellm":
         return _litellm is not None
     return True
 

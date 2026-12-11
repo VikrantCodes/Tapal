@@ -14,6 +14,11 @@ import pytest
 
 from tapal import llm
 from tapal.hooks import hook_line
+from tapal.providers import (
+    LiteLLMProvider,
+    OllamaProvider,
+    OpenAICompatibleProvider,
+)
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tapal"
 
@@ -276,6 +281,41 @@ def test_record_events_can_be_marked_idempotent():
 
     sig = inspect.signature(app._record)
     assert "once_per" in sig.parameters
+
+
+def test_provider_resolution_is_consistent(monkeypatch):
+    """llm_available() and get_provider() must agree on the active provider.
+
+    The provider settings are read live, so a change to MODEL_PROVIDER is
+    visible to both without a restart - and the two can never disagree.
+    """
+    from tapal import llm
+    from tapal.providers import active_provider_name, get_provider
+
+    monkeypatch.setenv("MODEL_PROVIDER", "ollama")
+    assert active_provider_name() == "ollama"
+    assert isinstance(get_provider(), OllamaProvider)
+    assert llm.llm_available() is True
+
+    monkeypatch.setenv("MODEL_PROVIDER", "lmstudio")
+    assert active_provider_name() == "lmstudio"
+    assert isinstance(get_provider(), OpenAICompatibleProvider)
+    # LM Studio does not need LiteLLM.
+    assert llm.llm_available() is True
+
+    monkeypatch.setenv("MODEL_PROVIDER", "litellm")
+    assert active_provider_name() == "litellm"
+    assert isinstance(get_provider(), LiteLLMProvider)
+
+
+def test_provider_config_is_not_frozen_at_import(monkeypatch):
+    """Changing MODEL_PROVIDER must take effect without reloading modules."""
+    from tapal.providers import get_provider
+
+    monkeypatch.setenv("MODEL_PROVIDER", "ollama")
+    assert isinstance(get_provider(), OllamaProvider)
+    monkeypatch.setenv("MODEL_PROVIDER", "lmstudio")
+    assert isinstance(get_provider(), OpenAICompatibleProvider)
 
 
 # ------------------------------------------------------------ documentation

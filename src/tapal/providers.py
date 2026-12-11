@@ -529,12 +529,26 @@ def _env(name: str, fallback: str = "") -> str:
     return os.environ.get(name, fallback).strip()
 
 
+def active_provider_name() -> str:
+    """The provider that is in effect right now.
+
+    The environment wins; the configuration value is the fallback.  Both are
+    read live so that :func:`get_provider` and the capability checks in
+    :mod:`tapal.llm` can never disagree about which provider is active.
+    """
+    from tapal import config
+
+    return (_env("MODEL_PROVIDER", config.MODEL_PROVIDER) or "ollama").lower()
+
+
 def get_provider(name: str | None = None, model: str | None = None) -> Provider:
     """Return the configured provider.
 
     The provider is selected by ``MODEL_PROVIDER`` unless ``name`` is given.
     """
-    key = (name or _env("MODEL_PROVIDER", MODEL_PROVIDER) or "ollama").lower()
+    from tapal import config
+
+    key = (name or active_provider_name()).lower()
     if key not in _PROVIDERS:
         raise ProviderError(
             f"Unknown provider '{key}'. Known providers: {', '.join(PROVIDER_NAMES)}."
@@ -542,16 +556,16 @@ def get_provider(name: str | None = None, model: str | None = None) -> Provider:
     cls = _PROVIDERS[key]
     if cls is OpenAICompatibleProvider:
         return cls(
-            base_url=_env("MODEL_BASE_URL", MODEL_BASE_URL),
-            model=model or _env("MODEL_NAME", MODEL_NAME),
-            api_key=_env("MODEL_API_KEY", MODEL_API_KEY) or "lm-studio",
+            base_url=_env("MODEL_BASE_URL", config.MODEL_BASE_URL),
+            model=model or _env("MODEL_NAME", config.MODEL_NAME),
+            api_key=_env("MODEL_API_KEY", config.MODEL_API_KEY) or "lm-studio",
         )
     if cls is OllamaProvider:
         return cls(
-            base_url=_env("OLLAMA_BASE_URL", OLLAMA_BASE_URL),
-            model=model or _env("OLLAMA_MODEL", OLLAMA_MODEL),
+            base_url=_env("OLLAMA_BASE_URL", config.OLLAMA_BASE_URL),
+            model=model or _env("OLLAMA_MODEL", config.OLLAMA_MODEL),
         )
-    return cls(base_url="", model=model or _env("MODEL_NAME", MODEL_NAME))
+    return cls(base_url="", model=model or _env("MODEL_NAME", config.MODEL_NAME))
 
 
 
