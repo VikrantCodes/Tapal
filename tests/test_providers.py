@@ -50,18 +50,36 @@ def test_provider_env_vars_are_read(monkeypatch):
     importlib.reload(config)
 
 
-def test_ollama_base_url_alias(monkeypatch):
+def test_ollama_base_url_alias(monkeypatch, tmp_path):
     """OLLAMA_API_BASE must keep working for existing .env files."""
-    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
-    monkeypatch.setenv("OLLAMA_API_BASE", "http://example.test:11434")
-    import importlib
+    from tapal.config import _resolve_ollama_base_url
 
+    # Only the legacy name is set: it is honoured.
+    assert _resolve_ollama_base_url(
+        {"OLLAMA_API_BASE": "http://example.test:11434"}
+    ) == "http://example.test:11434"
+    # Only the current name: it is honoured.
+    assert _resolve_ollama_base_url(
+        {"OLLAMA_BASE_URL": "http://new.test:11434"}
+    ) == "http://new.test:11434"
+    # Both: the current name wins.
+    assert _resolve_ollama_base_url(
+        {"OLLAMA_BASE_URL": "http://new.test:11434",
+         "OLLAMA_API_BASE": "http://old.test:11434"}
+    ) == "http://new.test:11434"
+    # Neither: the default.
+    assert _resolve_ollama_base_url({}) == "http://localhost:11434"
+    # A trailing slash is stripped.
+    assert _resolve_ollama_base_url(
+        {"OLLAMA_BASE_URL": "http://new.test:11434/"}
+    ) == "http://new.test:11434"
+
+
+def test_ollama_api_base_is_still_exported():
+    """Code that reads OLLAMA_API_BASE must keep seeing the same value."""
     from tapal import config
 
-    importlib.reload(config)
-    assert config.OLLAMA_BASE_URL == "http://example.test:11434"
     assert config.OLLAMA_API_BASE == config.OLLAMA_BASE_URL
-    importlib.reload(config)
 
 
 # -------------------------------------------------------------- providers
@@ -149,6 +167,58 @@ def test_json_schema_probe_handles_fenced_json():
             return Completion(text='```json\n{"answer": "ok"}\n```', model="m")
 
     assert Fenced(base_url="http://x/v1", model="m").json_schema("m")["valid"] is True
+
+
+def test_reasoning_effort_is_switched_off_by_default():
+    """Hybrid reasoning models must not burn the token budget on thinking.
+
+    Gemma 4 spends its whole budget on a "Thinking Process" block and
+    returns an empty answer, so Tapal asks for no reasoning at all.
+    """
+    from tapal.config import MODEL_REASONING_EFFORT
+
+    assert MODEL_REASONING_EFFORT == "none"
+    provider = OpenAICompatibleProvider(base_url="http://x/v1", model="m")
+    assert provider.reasoning_effort == "none"
+
+
+def test_reasoning_effort_is_sent_to_the_server(monkeypatch):
+    """The parameter must reach the API, and be dropped if it is rejected."""
+    captured = {}
+    state = {"reject": False}
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            captured.clear()
+            captured.update(kwargs)
+            if state["reject"] and "extra_body" in kwargs:
+                raise TypeError("Unknown parameter: 'reasoning_effort'")
+
+            class _R:
+                choices = [
+                    type("C", (), {
+                        "message": type("M", (), {"content": "ok", "reasoning": ""})(),
+                        "finish_reason": "stop",
+                    })()
+                ]
+                model = "m"
+                usage = type("U", (), {"prompt_tokens": 1, "completion_tokens": 1})()
+            return _R()
+
+    class FakeClient:
+        chat = type("Chat", (), {"completions": FakeCompletions()})()
+
+    provider = OpenAICompatibleProvider(base_url="http://x/v1", model="m")
+    provider._client = FakeClient()
+
+    provider.complete([{"role": "user", "content": "hi"}])
+    assert captured["extra_body"] == {"reasoning_effort": "none"}
+
+    # A server that does not understand the parameter must not break the call.
+    state["reject"] = True
+    result = provider.complete([{"role": "user", "content": "hi"}])
+    assert result.text == "ok"
+    assert "extra_body" not in captured
 
 
 # ------------------------------------------------------------- gold set

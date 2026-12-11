@@ -38,6 +38,7 @@ from tapal.config import (
     MODEL_BASE_URL,
     MODEL_NAME,
     MODEL_PROVIDER,
+    MODEL_REASONING_EFFORT,
     NVIDIA_NIM_API_KEY,
     OLLAMA_BASE_URL,
     OLLAMA_MODEL,
@@ -148,6 +149,24 @@ class Provider:
         raise NotImplementedError
 
     # -- capability probing -------------------------------------------------
+    def memory_mb(self, model: str | None = None) -> float | None:
+        """Size of the model's weights on the server, in MB.
+
+        This is the footprint that matters when comparing models: it is the
+        memory the server has to hold for the model to run.  Returns None
+        when the provider cannot report it.
+        """
+        return None
+
+    def process_memory_mb(self) -> float | None:
+        """Resident memory of this provider's server process, in MB.
+
+        On Apple Silicon an MLX model is held in unified (GPU) memory, so
+        this can be much smaller than :meth:`memory_mb`.  Both numbers are
+        reported for that reason.
+        """
+        return None
+
     def json_schema(
         self,
         model: str | None = None,
@@ -230,6 +249,58 @@ def _strip_reasoning(text: str) -> str:
     return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
 
 
+def _looks_unsupported(exc: Exception) -> bool:
+    """True when a server rejected a request parameter it does not know."""
+    text = str(exc).lower()
+    return any(
+        marker in text
+        for marker in (
+            "reasoning_effort",
+            "unknown parameter",
+            "unsupported parameter",
+            "unrecognized request argument",
+            "unexpected keyword argument",
+            "extra fields not permitted",
+            "unknown field",
+        )
+    )
+
+
+def _process_memory_mb(patterns: tuple[str, ...]) -> float | None:
+    """Total resident memory of the processes matching any pattern, in MB.
+
+    Scoped to one server so that the numbers for two different providers are
+    comparable.  On Apple Silicon a model loaded by MLX lives in unified
+    memory, so this can be far smaller than the model's weight footprint.
+    """
+    import subprocess
+
+    try:
+        output = subprocess.run(
+            ["ps", "-axo", "rss=,command="],
+            capture_output=True, text=True, timeout=10,
+        ).stdout
+    except Exception:  # noqa: BLE001
+        return None
+    total = 0
+    found = False
+    for line in output.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        rss, _, command = line.partition(" ")
+        lowered = command.lower()
+        if any(pattern.lower() in lowered for pattern in patterns):
+            try:
+                total += int(rss)
+                found = True
+            except ValueError:
+                continue
+    if not found:
+        return None
+    return round(total / 1024, 1)
+
+
 class OpenAICompatibleProvider(Provider):
     """Any server that speaks the OpenAI wire format (LM Studio by default).
 
@@ -246,9 +317,14 @@ class OpenAICompatibleProvider(Provider):
         base_url: str = MODEL_BASE_URL,
         model: str = MODEL_NAME,
         api_key: str = MODEL_API_KEY,
+        reasoning_effort: str = MODEL_REASONING_EFFORT,
     ) -> None:
         super().__init__(base_url=base_url, model=model)
         self.api_key = api_key or "lm-studio"
+        # Hybrid reasoning models (Gemma 4, Qwen3) spend their whole token
+        # budget on a "Thinking Process" block and return an empty answer.
+        # Tapal never shows the reasoning, so it is switched off by default.
+        self.reasoning_effort = reasoning_effort
         self._client = None
 
     def _get_client(self):
@@ -277,6 +353,36 @@ class OpenAICompatibleProvider(Provider):
                 f"Could not list models at {self.base_url}. Is the server running? ({exc})"
             ) from exc
         return sorted({getattr(m, "id", "") for m in getattr(listing, "data", []) if getattr(m, "id", "")})
+
+    def process_memory_mb(self) -> float | None:
+        """Resident memory of the LM Studio server processes, in MB."""
+        return _process_memory_mb(
+            (".lmstudio", "lmlink", "lm studio", "lmstudio")
+        )
+
+    def memory_mb(self, model: str | None = None) -> float | None:
+        """Weight footprint reported by LM Studio's native API."""
+        target = model or self.model
+        if not target:
+            return None
+        # LM Studio's own API knows the size of every model it serves.
+        for path in ("/api/v1/models", "/api/v0/models"):
+            try:
+                response = requests.get(
+                    f"{self.base_url.rstrip('/').removesuffix('/v1')}{path}", timeout=10
+                )
+                if response.status_code != 200:
+                    continue
+                payload = response.json()
+            except Exception:  # noqa: BLE001
+                continue
+            for entry in payload.get("models", payload.get("data", []) or []):
+                identifier = str(entry.get("key") or entry.get("id") or "")
+                if identifier == target or identifier.endswith(target):
+                    size = entry.get("size_bytes") or entry.get("size")
+                    if size:
+                        return round(float(size) / (1024 * 1024), 1)
+        return None
 
     def complete(
         self,
@@ -313,11 +419,26 @@ class OpenAICompatibleProvider(Provider):
                     "strict": True,
                 },
             }
+        if self.reasoning_effort:
+            kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
         started = time.perf_counter()
         try:
             response = client.chat.completions.create(**kwargs)
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError(f"{self.name} call to '{chosen}' failed: {exc}") from exc
+            # Not every server understands reasoning_effort.  Retry once
+            # without it rather than failing the whole call.
+            if "extra_body" in kwargs and _looks_unsupported(exc):
+                kwargs.pop("extra_body")
+                try:
+                    response = client.chat.completions.create(**kwargs)
+                except Exception as retry_exc:  # noqa: BLE001
+                    raise ProviderError(
+                        f"{self.name} call to '{chosen}' failed: {retry_exc}"
+                    ) from retry_exc
+            else:
+                raise ProviderError(
+                    f"{self.name} call to '{chosen}' failed: {exc}"
+                ) from exc
         elapsed = time.perf_counter() - started
 
         choice = response.choices[0]
@@ -366,6 +487,31 @@ class OllamaProvider(Provider):
                 f"Could not reach Ollama at {self.base_url}. Is 'ollama serve' running? ({exc})"
             ) from exc
         return sorted({m.get("name", "") for m in payload.get("models", []) if m.get("name")})
+
+    def process_memory_mb(self) -> float | None:
+        """Resident memory of the Ollama server process, in MB."""
+        return _process_memory_mb(("ollama",))
+
+    def memory_mb(self, model: str | None = None) -> float | None:
+        """Weight footprint reported by Ollama's /api/tags."""
+        target = model or self.model
+        if not target:
+            return None
+        try:
+            response = requests.get(
+                f"{self.base_url.rstrip('/')}{_OLLAMA_NATIVE_MODELS}", timeout=10
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception:  # noqa: BLE001
+            return None
+        for entry in payload.get("models", []):
+            name = str(entry.get("name") or "")
+            if name == target or name.split(":")[0] == target.split(":")[0]:
+                size = entry.get("size")
+                if size:
+                    return round(float(size) / (1024 * 1024), 1)
+        return None
 
     def complete(
         self,
@@ -559,6 +705,9 @@ def get_provider(name: str | None = None, model: str | None = None) -> Provider:
             base_url=_env("MODEL_BASE_URL", config.MODEL_BASE_URL),
             model=model or _env("MODEL_NAME", config.MODEL_NAME),
             api_key=_env("MODEL_API_KEY", config.MODEL_API_KEY) or "lm-studio",
+            reasoning_effort=_env(
+                "MODEL_REASONING_EFFORT", config.MODEL_REASONING_EFFORT
+            ),
         )
     if cls is OllamaProvider:
         return cls(

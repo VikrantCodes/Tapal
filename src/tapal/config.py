@@ -23,20 +23,37 @@ TOP_K = int(os.getenv("TOP_K", "5"))
 #   MODEL_PROVIDER=ollama     Ollama native /api/chat
 #   MODEL_PROVIDER=litellm    LiteLLM passthrough (NVIDIA NIM and friends)
 #
-# MODEL_NAME is the model id the server knows: LM Studio exposes the folder
-# name of the loaded model, for example "gemma-4-e4b-it".
-MODEL_PROVIDER = os.getenv("MODEL_PROVIDER", "ollama").strip().lower()
-MODEL_NAME = os.getenv("MODEL_NAME", "").strip()
+# MODEL_NAME is the model id the server knows.  LM Studio reports the model
+# in its "publisher/name" form, e.g. "google/gemma-4-e2b"; Ollama uses a
+# tag such as "lfm3:1.7b".
+MODEL_PROVIDER = os.getenv("MODEL_PROVIDER", "lmstudio").strip().lower()
+MODEL_NAME = os.getenv("MODEL_NAME", "google/gemma-4-e2b").strip()
 MODEL_BASE_URL = os.getenv("MODEL_BASE_URL", "http://localhost:1234/v1").rstrip("/")
 # LM Studio accepts any non-empty key; the value is never checked remotely.
 MODEL_API_KEY = os.getenv("MODEL_API_KEY", "lm-studio")
+# Reasoning effort for hybrid reasoning models (Gemma 4, Qwen3, ...).
+# Tapal never surfaces a model's chain of thought - it would leak the prompt
+# into the UI - so the default is "none".  Use "" to leave the server's
+# default alone.
+MODEL_REASONING_EFFORT = os.getenv("MODEL_REASONING_EFFORT", "none").strip()
 
 # Ollama (local, default provider). TAG default is the Liquid LFM model.
 # OLLAMA_BASE_URL is the new name; OLLAMA_API_BASE is kept as a fallback so
 # existing .env files keep working.
-OLLAMA_BASE_URL = os.getenv(
-    "OLLAMA_BASE_URL", os.getenv("OLLAMA_API_BASE", "http://localhost:11434")
-).rstrip("/")
+def _resolve_ollama_base_url(env: dict) -> str:
+    """Pick the Ollama base URL.
+
+    ``OLLAMA_BASE_URL`` is the current name and wins when both are present.
+    ``OLLAMA_API_BASE`` is the legacy name and is still honoured.
+    """
+    return (
+        env.get("OLLAMA_BASE_URL")
+        or env.get("OLLAMA_API_BASE")
+        or "http://localhost:11434"
+    ).rstrip("/")
+
+
+OLLAMA_BASE_URL = _resolve_ollama_base_url(os.environ)
 OLLAMA_API_BASE = OLLAMA_BASE_URL
 OLLAMA_TAG = os.getenv("OLLAMA_TAG", "lfm3:1.7b")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", OLLAMA_TAG).strip()

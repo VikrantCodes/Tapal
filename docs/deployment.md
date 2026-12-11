@@ -59,18 +59,30 @@ pip install -r requirements.txt
 **LM Studio** (primary local provider):
 
 1. Install and start LM Studio.
-2. Load the model you want (Gemma 4 E4B or Gemma 3n E4B).
-3. Start the local server (LM Studio -> Developer tab -> Start Server). It
-   listens on `http://localhost:1234/v1`.
-4. Note the model id from `http://localhost:1234/v1/models` - LM Studio uses
-   the model folder name, for example `gemma-4-e4b-it`.
+2. Load the model you want (`google/gemma-4-e2b` is the default in `.env`).
+3. Start the local server. Either use the Developer tab in the app, or the
+   bundled CLI:
+
+   ```bash
+   lms server start          # serves on http://localhost:1234/v1
+   lms ps                    # shows the loaded models and their size
+   ```
+
+4. Note the model id from `http://localhost:1234/v1/models`. LM Studio uses
+   the `publisher/name` form, e.g. `google/gemma-4-e2b`.
 
 ```bash
 export MODEL_PROVIDER=lmstudio
-export MODEL_NAME=gemma-4-e4b-it
+export MODEL_NAME=google/gemma-4-e2b
 export MODEL_BASE_URL=http://localhost:1234/v1
 export MODEL_API_KEY=lm-studio
 ```
+
+Gemma 4 is a hybrid reasoning model: without `reasoning_effort=none` it
+spends its whole token budget on a "Thinking Process" block and returns an
+empty answer. Tapal sends `none` by default, because a chain of thought
+would leak the prompt into the UI. Set `MODEL_REASONING_EFFORT=` (empty) to
+leave the server's default alone.
 
 **Ollama** (fallback and benchmark baseline):
 
@@ -119,7 +131,7 @@ reachable as `host.docker.internal`:
 ```bash
 # LM Studio on the host
 export MODEL_PROVIDER=lmstudio
-export MODEL_NAME=gemma-4-e4b-it
+export MODEL_NAME=google/gemma-4-e2b
 export MODEL_BASE_URL=http://host.docker.internal:1234/v1
 export MODEL_API_KEY=lm-studio
 

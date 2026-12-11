@@ -45,14 +45,18 @@ variables alone — no code changes.
 **LM Studio (primary):**
 
 ```bash
-# 1. Start LM Studio, load Gemma 4 E4B or Gemma 3n E4B
-# 2. Start the local server (Developer tab) -> http://localhost:1234/v1
-# 3. Copy the model id from http://localhost:1234/v1/models
+# 1. Start LM Studio and load a model (Gemma 4 E2B is the default)
+# 2. Start the local server:  lms server start
+#    (or the Developer tab)  -> http://localhost:1234/v1
+# 3. Copy the id from http://localhost:1234/v1/models
 export MODEL_PROVIDER=lmstudio
-export MODEL_NAME=gemma-4-e4b-it
+export MODEL_NAME=google/gemma-4-e2b
 export MODEL_BASE_URL=http://localhost:1234/v1
 export MODEL_API_KEY=lm-studio
 ```
+
+LM Studio reports model ids in `publisher/name` form, e.g. `google/gemma-4-e2b`.
+
 
 **Ollama (fallback):**
 
@@ -71,6 +75,12 @@ Put these in `.env` so they are picked up automatically.
 > `content` stays empty, so every structured call fails. Ollama's *native* `/api/chat`
 > endpoint accepts `think: false` and a JSON-Schema `format`, so that is the transport
 > used for Ollama.
+>
+> **Reasoning models.** Gemma 4 is a hybrid reasoning model: left alone it spends its
+> whole token budget on a "Thinking Process" block and returns an empty answer. Tapal
+> never shows a model's chain of thought (it would leak the prompt into the UI), so
+> `MODEL_REASONING_EFFORT=none` is sent by default. With it, a summary costs 12 tokens
+> instead of 275. A server that does not understand the parameter is retried without it.
 
 Structured output is **not assumed**. `tapal schema-check` probes the server and reports
 whether a JSON Schema is actually honoured:
@@ -129,7 +139,7 @@ container.
 # LM Studio or Ollama runs on the HOST, so the container must use
 # host.docker.internal - localhost inside a container is the container.
 export MODEL_PROVIDER=lmstudio
-export MODEL_NAME=gemma-4-e4b-it
+export MODEL_NAME=google/gemma-4-e2b
 export MODEL_BASE_URL=http://host.docker.internal:1234/v1
 
 make docker-up
@@ -165,7 +175,7 @@ tapal search "<text>" --debug   # raw distances, threshold, embedder, metric
 tapal check-models    # verify the provider, the model id and a JSON call per role
 tapal providers       # health of every provider and the models each one serves
 tapal schema-check    # probe whether each model really honours a JSON Schema
-tapal bench --model lmstudio:gemma-4-e4b-it --model ollama:lfm3:1.7b
+tapal bench --model lmstudio:google/gemma-4-e2b --model ollama:lfm3:1.7b
 tapal demo            # demo mode with synthetic data
 tapal reset --yes     # delete .cache/tapal.db, .cache/chroma and the progress db
 tapal doctor          # database/index/progress health summary
@@ -178,11 +188,22 @@ structured JSON results.
 
 ```bash
 tapal bench \
-  --model lmstudio:gemma-4-e4b-it \
-  --model lmstudio:gemma-3n-e4b-it \
+  --model lmstudio:google/gemma-4-e2b \
   --model ollama:lfm3:1.7b \
   --baseline lfm3:1.7b
 ```
+
+Measured on the 49 curated articles (Apple Silicon, MLX 4-bit for Gemma):
+
+| model | valid JSON | accuracy | macro F1 | locality | no-locality | summary consistency | p50 | tok/s | weights |
+|---|---|---|---|---|---|---|---|---|---|
+| `google/gemma-4-e2b` (LM Studio) | 100% | 71.4% | 49.7% | 59.1% | **77.8%** | 85.7% | 0.49 s | 28.7 | 4170 MB |
+| `lfm3:1.7b` (Ollama) | 100% | 71.4% | **53.3%** | **68.2%** | 63.0% | **90.1%** | 0.53 s | **35.9** | 1604 MB |
+
+Gemma matches LFM on classification accuracy, is clearly better at recognising that a
+story has no Goa locality (77.8% vs 63.0%), and loses on macro F1, locality extraction,
+summary consistency and raw speed. The verdict is advisory — nothing is switched
+automatically.
 
 Metrics per model:
 

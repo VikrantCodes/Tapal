@@ -90,9 +90,12 @@ def test_llm_module_imports_without_litellm(monkeypatch):
     module = importlib.reload(llm)
     assert module.LLM_IMPORT_ERROR
     # Only the litellm provider needs LiteLLM; LM Studio and Ollama do not.
-    monkeypatch.setattr("tapal.config.MODEL_PROVIDER", "ollama", raising=False)
+    # The environment is the source of truth for the active provider.
+    monkeypatch.setenv("MODEL_PROVIDER", "ollama")
     assert module.llm_available() is True
-    monkeypatch.setattr("tapal.config.MODEL_PROVIDER", "litellm", raising=False)
+    monkeypatch.setenv("MODEL_PROVIDER", "lmstudio")
+    assert module.llm_available() is True
+    monkeypatch.setenv("MODEL_PROVIDER", "litellm")
     assert module.llm_available() is False
     with pytest.raises(RuntimeError):
         module.chat_completion([{"role": "user", "content": "hi"}])

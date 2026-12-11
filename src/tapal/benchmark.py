@@ -319,38 +319,6 @@ def factual_consistency(summary: str, source: str) -> dict[str, Any]:
 # ----------------------------------------------------------------- resources
 
 
-def server_memory_mb(port_hint: int = 1234) -> float | None:
-    """Resident memory of the local inference server, in MB.
-
-    Looks for a process serving the model (LM Studio, Ollama) and reports its
-    RSS.  Returns None when it cannot be determined.
-    """
-    patterns = ("LM Studio", "lm-studio", "ollama", "llama-server", "llamafile")
-    try:
-        output = subprocess.run(
-            ["ps", "-axo", "rss=,command="],
-            capture_output=True, text=True, timeout=10,
-        ).stdout
-    except Exception:  # noqa: BLE001
-        return None
-    total = 0
-    found = False
-    for line in output.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        rss, _, command = line.partition(" ")
-        if any(p.lower() in command.lower() for p in patterns):
-            try:
-                total += int(rss)
-                found = True
-            except ValueError:
-                continue
-    if not found:
-        return None
-    return round(total / 1024, 1)
-
-
 # ------------------------------------------------------------------ runner
 
 
@@ -389,7 +357,8 @@ class ModelResult:
     tokens_per_second: float = 0.0
     completion_tokens_total: int = 0
 
-    server_memory_mb: float | None = None
+    model_memory_mb: float | None = None
+    process_memory_mb: float | None = None
     errors: list[str] = field(default_factory=list)
     samples: list[dict] = field(default_factory=list)
 
@@ -554,7 +523,14 @@ def run_model(
     if tps_values:
         result.tokens_per_second = round(statistics.fmean(tps_values), 2)
     result.completion_tokens_total = tokens_total
-    result.server_memory_mb = server_memory_mb()
+    try:
+        result.model_memory_mb = provider.memory_mb(model)
+    except Exception:  # noqa: BLE001
+        result.model_memory_mb = None
+    try:
+        result.process_memory_mb = provider.process_memory_mb()
+    except Exception:  # noqa: BLE001
+        result.process_memory_mb = None
     result.reachable = True
     return result
 
@@ -581,7 +557,15 @@ def compare(results: list[ModelResult], baseline: str | None = None) -> dict[str
                 result.no_locality_accuracy - base.no_locality_accuracy, 4
             ),
             "summary_consistency": round(result.summary_consistency - base.summary_consistency, 4),
+            "latency_median_s": round(
+                result.latency_median_s - base.latency_median_s, 4
+            ),
+            "tokens_per_second": round(
+                result.tokens_per_second - base.tokens_per_second, 2
+            ),
         }
+        wins = [k for k, v in deltas.items() if v > 0]
+        losses = [k for k, v in deltas.items() if v < 0]
         rows.append(
             {
                 "model": result.model,
@@ -594,12 +578,15 @@ def compare(results: list[ModelResult], baseline: str | None = None) -> dict[str
                 "summary_consistency": result.summary_consistency,
                 "latency_median_s": result.latency_median_s,
                 "tokens_per_second": result.tokens_per_second,
-                "server_memory_mb": result.server_memory_mb,
+                "model_memory_mb": result.model_memory_mb,
+                "process_memory_mb": result.process_memory_mb,
                 "delta_vs_baseline": deltas,
                 "better_than_baseline": (
                     result.accuracy > base.accuracy
                     and result.valid_json_rate >= base.valid_json_rate
                 ),
+                "wins": wins,
+                "losses": losses,
             }
         )
 
@@ -612,9 +599,24 @@ def compare(results: list[ModelResult], baseline: str | None = None) -> dict[str
             "is still a manual decision."
         )
     else:
+        # No candidate is strictly better, but the trade-offs still matter and
+        # should be reported rather than hidden behind a single verdict.
+        detail = []
+        for row in rows:
+            if row["model"] == base.model:
+                continue
+            wins = [w for w in row["wins"] if w != "latency_median_s"]
+            losses = [lo for lo in row["losses"] if lo != "latency_median_s"]
+            if wins or losses:
+                detail.append(
+                    f"{row['model']} wins on {', '.join(wins) or 'nothing'} "
+                    f"and loses on {', '.join(losses) or 'nothing'}"
+                )
+        extra = ("; " + "; ".join(detail)) if detail else ""
         recommendation = (
             f"No candidate beats the baseline {base.model} on classification "
-            "accuracy with an equal or better valid-JSON rate. Keep the current model."
+            f"accuracy with an equal or better valid-JSON rate{extra}. "
+            "Keep the current model, or weigh the trade-offs above yourself."
         )
     return {"baseline": base.model, "rows": rows, "recommendation": recommendation}
 
@@ -663,8 +665,10 @@ def format_report(results: list[ModelResult], comparison: dict) -> str:
             f"{r.summary_consistency:8.1%} "
             f"{r.latency_median_s:7.2f} {r.tokens_per_second:7.1f}"
         )
-        if r.server_memory_mb:
-            lines.append(f"{'':30s} server memory: {r.server_memory_mb} MB")
+        if r.model_memory_mb:
+            lines.append(f"{'':30s} model weights: {r.model_memory_mb} MB")
+        if r.process_memory_mb:
+            lines.append(f"{'':30s} server process RSS: {r.process_memory_mb} MB")
         if r.errors:
             lines.append(f"{'':30s} errors: {len(r.errors)} (first: {r.errors[0][:90]})")
     lines.append("-" * len(header))

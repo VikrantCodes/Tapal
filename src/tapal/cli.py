@@ -408,7 +408,7 @@ def bench(
     """Benchmark candidate models on the curated dataset.
 
     Candidates are given as ``provider:model`` (for example
-    ``lmstudio:gemma-4-e4b-it`` or ``ollama:lfm3:1.7b``).  Results are
+    ``lmstudio:google/gemma-4-e2b`` or ``ollama:lfm3:1.7b``).  Results are
     written as JSON and printed as a table.  No model is ever switched
     automatically.
     """
@@ -426,7 +426,7 @@ def bench(
     if not candidates:
         typer.echo(
             "No candidates given. Example:\n"
-            "  tapal bench --model lmstudio:gemma-4-e4b-it "
+            "  tapal bench --model lmstudio:google/gemma-4-e2b "
             "--model ollama:lfm3:1.7b"
         )
         raise typer.Exit(1)

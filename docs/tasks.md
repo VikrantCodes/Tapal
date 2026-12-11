@@ -101,3 +101,13 @@
 - [x] T73 `docs/deployment.md`: Docker rationale, native macOS walkthrough, optional Docker mode, Render production setup
 - [x] T74 `scripts/mock_openai_server.py`: an OpenAI-compatible mock used to test the LM Studio path without a server
 - [x] T75 Regression tests (`tests/test_providers.py`) covering the provider layer, the gold set, the scoring and the deployment files
+
+## LM Studio model brought up with google/gemma-4-e2b
+
+- [x] T76 Start LM Studio's local server (`lms server start`) and confirm `google/gemma-4-e2b` is served at `http://localhost:1234/v1`
+- [x] T77 Make LM Studio the default provider and `google/gemma-4-e2b` the default model (`.env`, `.env.example`, `config.py`)
+- [x] T78 Fix the empty-answer failure: Gemma 4 is a hybrid reasoning model and spent its whole token budget on a "Thinking Process" block. Send `reasoning_effort=none` (configurable through `MODEL_REASONING_EFFORT`) and retry without it on servers that reject the parameter
+- [x] T79 Make the memory metric provider-aware: report the model's weight footprint (LM Studio `/api/v1/models`, Ollama `/api/tags`) next to the server process RSS, which is far smaller for MLX models on Apple Silicon
+- [x] T80 Report the trade-offs in the benchmark verdict instead of a single pass/fail
+- [x] T81 Make the Ollama base URL precedence explicit and testable (`config._resolve_ollama_base_url`)
+- [x] T82 Record the measured Gemma vs LFM results in the README and the design doc

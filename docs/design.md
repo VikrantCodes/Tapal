@@ -139,6 +139,21 @@ no business logic knows which backend is configured. `Provider.json_schema()` pr
 structured output at runtime and reports `supported` / `valid` rather than assuming
 either.
 
+### Reasoning models
+Gemma 4 is a hybrid reasoning model: left alone it spends its whole token budget on a
+"Thinking Process" block and returns an empty `content`. The OpenAI-compatible provider
+therefore sends `reasoning_effort=none` (configurable through
+`MODEL_REASONING_EFFORT`) - Tapal never shows a chain of thought, because it would leak
+the prompt into the UI. A server that rejects the parameter is retried once without it.
+Ollama achieves the same thing with `think: false` on its native endpoint.
+
+### Memory measurement
+The benchmark reports two numbers per model, because one alone is misleading:
+`model_memory_mb` is the weight footprint the server reports for the model (LM Studio
+`/api/v1/models`, Ollama `/api/tags`), and `process_memory_mb` is the resident memory
+of that server's process. On Apple Silicon an MLX model is held in unified (GPU)
+memory, so the process RSS can be far smaller than the weights.
+
 ## Benchmark
 `benchmark.py` evaluates candidate models against `data/bench_gold.csv`: 49 articles
 whose labels were assigned by reading the title and snippet, never by a model and

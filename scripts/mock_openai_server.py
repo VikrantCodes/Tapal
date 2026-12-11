@@ -5,7 +5,7 @@ models and ``POST /v1/chat/completions`` answers chat requests.  Structured
 output can be switched off to emulate a server that ignores JSON Schema.
 
 Usage:
-    python scripts/mock_openai_server.py --port 1234 --model gemma-4-e4b-it
+    python scripts/mock_openai_server.py --port 1234 --model google/gemma-4-e2b
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def main() -> int:
     parser.add_argument("--no-schema", action="store_true",
                         help="Emulate a server that rejects json_schema.")
     args = parser.parse_args()
-    MODELS = args.model or ["gemma-4-e4b-it"]
+    MODELS = args.model or ["google/gemma-4-e2b"]
     SCHEMA_SUPPORT = not args.no_schema
     server = HTTPServer(("127.0.0.1", args.port), Handler)
     print(f"mock OpenAI server on http://127.0.0.1:{args.port}/v1 models={MODELS}")
