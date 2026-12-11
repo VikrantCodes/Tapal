@@ -448,6 +448,35 @@ TEMPLATE = r"""
     button.textContent = currentlyOn ? "Pulse: Off" : "Pulse: On";
   }
 
+  // ---- fit the panes to the viewport ----------------------------
+  // The panes are the height of the space left below the header, so the
+  // dashboard itself never scrolls: only the dispatch list does.
+  function fitPanes() {
+    const pane = parentDoc.querySelector(".st-key-tp_map_pane");
+    const feed = parentDoc.querySelector(".st-key-tp_feed_pane");
+    if (!pane || !feed) return;
+    const top = pane.getBoundingClientRect().top;
+    if (top <= 0) return;
+    const height = Math.max(320, Math.round(parentWin.innerHeight - top - 10));
+    if (pane.offsetHeight === height && feed.offsetHeight === height) return;
+    pane.style.height = height + "px";
+    feed.style.height = height + "px";
+  }
+
+  // ---- name the landmarks --------------------------------------
+  function nameLandmarks() {
+    const main = parentDoc.querySelector('main[data-testid="stMain"]');
+    if (main && !main.getAttribute("aria-label")) {
+      main.setAttribute("aria-label", "Tapal dashboard");
+    }
+    // The bridge is decoration: it must not be a focus stop.
+    const frame = parentDoc.querySelector("iframe.stIFrame");
+    if (frame) {
+      frame.setAttribute("tabindex", "-1");
+      frame.setAttribute("aria-hidden", "true");
+    }
+  }
+
   // ---- keep the reader's place --------------------------------
   // The feed pane is replaced whenever the app re-runs, which sends the
   // reader back to the top.  The position is remembered and restored, so
@@ -480,6 +509,8 @@ TEMPLATE = r"""
     applyCompact();
     applyLevels();
     fitMap();
+    fitPanes();
+    nameLandmarks();
     syncPulse();
     keepFeedScroll();
   }
@@ -633,6 +664,7 @@ TEMPLATE = r"""
   parentWin.addEventListener("resize", function () {
     lastPlotHeight = 0;
     fitMap();
+    fitPanes();
   });
 
   // Re-evaluate the level of detail whenever the map is zoomed, so the

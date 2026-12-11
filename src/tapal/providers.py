@@ -697,6 +697,29 @@ def set_active_provider(name: str | None) -> None:
     _ACTIVE_PROVIDER = (name or "").strip().lower()
 
 
+# The endpoint and key the dashboard is using, when they differ from the
+# configured defaults.
+_ACTIVE_BASE_URL: str = ""
+_ACTIVE_API_KEY: str = ""
+
+
+def set_active_endpoint(base_url: str | None = None, api_key: str | None = None) -> None:
+    """Set the endpoint and key the providers should use."""
+    global _ACTIVE_BASE_URL, _ACTIVE_API_KEY
+    _ACTIVE_BASE_URL = (base_url or "").strip().rstrip("/")
+    _ACTIVE_API_KEY = (api_key or "").strip()
+
+
+def active_endpoint(default: str = "") -> str:
+    """The endpoint to use, if one was set at run time."""
+    return _ACTIVE_BASE_URL or default
+
+
+def active_api_key(default: str = "") -> str:
+    """The API key to use, if one was set at run time."""
+    return _ACTIVE_API_KEY or default
+
+
 def active_provider_name() -> str:
     """The provider that is in effect right now.
 
@@ -764,16 +787,22 @@ def get_provider(name: str | None = None, model: str | None = None) -> Provider:
     cls = _PROVIDERS[key]
     if cls is OpenAICompatibleProvider:
         return cls(
-            base_url=_env("MODEL_BASE_URL", config.MODEL_BASE_URL),
+            base_url=active_endpoint(
+                _env("MODEL_BASE_URL", config.MODEL_BASE_URL)
+            ),
             model=model or active_model(),
-            api_key=_env("MODEL_API_KEY", config.MODEL_API_KEY) or "lm-studio",
+            api_key=active_api_key(
+                _env("MODEL_API_KEY", config.MODEL_API_KEY)
+            ) or "lm-studio",
             reasoning_effort=_env(
                 "MODEL_REASONING_EFFORT", config.MODEL_REASONING_EFFORT
             ),
         )
     if cls is OllamaProvider:
         return cls(
-            base_url=_env("OLLAMA_BASE_URL", config.OLLAMA_BASE_URL),
+            base_url=active_endpoint(
+                _env("OLLAMA_BASE_URL", config.OLLAMA_BASE_URL)
+            ),
             model=model or active_model(),
         )
     return cls(base_url="", model=model or active_model())

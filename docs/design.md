@@ -95,13 +95,22 @@ the process through `providers.set_active_provider()` and remembered in
 `settings.json`; it is deliberately **not** written to the environment, which every
 session of the same process shares.
 
-Three things move together when the provider changes: the model list, the endpoint
+Four things move together when the provider changes: the model list, the endpoint
 and the API key.  The model list is asked for directly rather than taken from the
 health check, because the health verdict also reports whether the *selected* model is
 loaded - and a user who has just switched provider must still see the models the new
-provider offers.  A widget remembers its value by key, so the endpoint and the model
-are corrected in the run in which they are rendered: a state set in a run where the
-widget was not rendered is discarded by Streamlit.
+provider offers.
+
+Both the settings popover and the Ask tab draw their selectors from one function and
+share one canonical value.  The `on_change` callback is the only writer: the body of
+the function only *displays* the canonical value.  If it wrote its own widget's value
+back, the second selector rendered in the same run would put its stale value back and
+undo the first one's change.  A widget remembers its value by key, so a value that is
+corrected has to be corrected in the run in which the widget is rendered - a state set
+in a run where the widget was not rendered is discarded by Streamlit.
+
+The endpoint and the key are applied to the provider, so the fields are not
+decorative.
 
 ## Asking the database
 `sqlqa` builds a parameterised statement and returns the parameters with it.

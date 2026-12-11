@@ -101,10 +101,38 @@ def test_the_endpoint_is_corrected_in_the_widget_run():
 
 
 def test_the_model_value_is_corrected_when_it_is_not_offered():
-    app_source = APP[
-        APP.index("def _render_settings_popover"):APP.index("def _render_corpus_metrics")
-    ]
-    assert 'st.session_state.get("settings_model") not in models' in app_source
+    """A model the new provider does not serve must not stay selected."""
+    source = APP[APP.index("def _render_model_controls"):]
+    assert 'st.session_state.get(model_key) != model' in source
+    assert "st.session_state[model_key] = model" in source
+
+
+def test_only_the_callback_writes_the_shared_value():
+    """If the body wrote its own widget's value back, the second selector
+    rendered in the same run would put its stale value back and undo the
+    first one's change."""
+    source = APP[APP.index("def _render_model_controls"):]
+    body = source[:source.index("def _available_models")]
+    # The body only displays: it never calls _apply_model_choice.
+    assert "_apply_model_choice" not in body
+    # The writer is the callback.
+    assert "_on_model_change" in source
+    assert "_on_provider_change" in source
+
+
+def test_the_callbacks_take_no_arguments():
+    """Streamlit calls on_change with no arguments."""
+    source = APP[APP.index("def _render_model_controls"):]
+    body = source[:source.index("def _available_models")]
+    assert "args=(" not in body
+    assert "on_change=lambda:" in body
+
+
+def test_both_selectors_use_the_shared_helper():
+    """One implementation, two call sites, one canonical value."""
+    assert APP.count("_render_model_controls(") == 3  # the definition and two calls
+    assert '"settings"' in APP
+    assert '"ask"' in APP
 
 
 def test_the_feed_scroll_position_is_kept_across_a_rerun():

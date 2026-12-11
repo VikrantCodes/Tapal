@@ -129,6 +129,11 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - A headline is painted in the primary text colour in both themes.
 - Switching the provider in the settings moves the model list, the endpoint and the key with it.
 - The dispatch list keeps its scroll position across a re-run.
+- Changing the model in the settings changes it in the Ask tab too, and the change is remembered.
+- An endpoint typed in the settings is the one the provider uses.
+- The map view does not scroll the dashboard at any viewport height.
+- An empty corpus says there are no articles yet, not that the filters excluded them.
+- Every visible control has an accessible name.
 - No place is labelled twice on the map, and no two labels overlap.
 - Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
 - Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.

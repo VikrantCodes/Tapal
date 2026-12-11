@@ -300,7 +300,7 @@
 - [x] T201 The README, the design notes and the requirements were reconciled with
   the implementation
 
-## Docker removed and the dashboard audited
+## Deployment artefacts removed and the dashboard audited
 
 - [x] T191 Every mention of the removed deployment tooling is gone from the code,
   the docs and the tests
@@ -316,3 +316,20 @@
   widget is rendered, because Streamlit discards the state of a widget that was
   not rendered
 - [x] T198 The dispatch list keeps its scroll position across a re-run
+
+## Deep UI audit pass
+
+- [x] T207 Seven functions were defined twice, so the later copy silently won
+- [x] T208 The debug probe left in the settings popover is gone
+- [x] T209 The settings and Ask selectors share one helper and one canonical value;
+  the callback is the only writer, so the second selector cannot undo the first
+- [x] T210 Streamlit calls on_change with no arguments, so the widget key is
+  captured in a closure
+- [x] T211 The endpoint and API key reach the provider
+- [x] T212 The empty-corpus message no longer blames the filters
+- [x] T213 The map panes are pinned and sized to the space left below the header, so
+  the map view no longer scrolls the dashboard
+- [x] T214 The main block container's bottom padding no longer makes the
+  dashboard taller than the screen
+- [x] T215 The map controls have accessible names, the main landmark is named and
+  the decorative bridge is not a focus stop
