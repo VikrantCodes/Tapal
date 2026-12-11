@@ -50,6 +50,22 @@ def test_snippet_also_matched():
     assert classify("Headline", "police arrested a suspect") == "crime"
 
 
+def test_word_boundaries():
+    """Keywords match as whole words, not substrings."""
+    assert classify("Crimean situation unclear", "") == "other"  # "crime" inside "crimean"
+    assert classify("Cooperative bank merger", "") == "economy"  # "cooperative" whole word
+    assert classify("Non-performing assets of cooperative sector down to 7%: Shirodkar", "") == "economy"
+    assert classify("Final match today", "") == "culture_sports"  # "match" whole word
+    assert classify("ISL final", "") == "culture_sports"
+
+
+def test_culture_sports_category():
+    assert classify("ISL football match today", "") == "culture_sports"
+    assert classify("Cricket tournament cup", "") == "culture_sports"
+    assert classify("Musical festival fair", "") == "culture_sports"
+
+
 def test_rules_non_empty():
-    assert len(RULES) == 8
+    assert len(RULES) == 9
     assert all(cat and kws for cat, kws in RULES)
+    assert "culture_sports" in {cat for cat, _ in RULES}

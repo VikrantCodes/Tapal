@@ -1,8 +1,18 @@
-"""Keyword rules mapping title+snippet to a news category (no LLM)."""
+"""Keyword rules mapping title+snippet to a news category (no LLM).
+
+Each keyword is matched as a whole word (case-insensitive) via word boundaries,
+so generic substrings (e.g. ``crime`` inside ``crimean``) do not false-positive.
+Ordered: the category with the most keyword matches wins; ties broken by the
+order listed here.
+"""
 
 from __future__ import annotations
 
-# Ordered: first listed wins ties. Keywords matched case-insensitively as substrings.
+import re
+from typing import Any
+
+# Ordered: first listed wins ties. Keywords matched case-insensitively as whole
+# words (\\b boundaries).
 RULES: list[tuple[str, list[str]]] = [
     ("crime", ["police", "arrested", "murder", "theft", "stalking"]),
     ("accident", ["accident", "crash", "collision", "drown", "died"]),
@@ -12,9 +22,15 @@ RULES: list[tuple[str, list[str]]] = [
     ("weather", ["rain", "monsoon", "flood"]),
     ("politics", ["bjp", "congress", "mla", "election", "minister"]),
     ("economy", ["bank", "cooperative", "business"]),
+    ("culture_sports", ["isl", "football", "cricket", "final", "tournament", "musical", "festival", "fair", "match", "cup"]),
 ]
 
 DEFAULT = "other"
+
+_COMPILED: list[tuple[str, list[re.Pattern[str]]]] = [
+    (cat, [re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE) for kw in keywords])
+    for cat, keywords in RULES
+]
 
 SENTIMENT_NEG = [
     "died", "death", "kill", "murder", "fatal", "crash", "collision", "drown",
@@ -42,15 +58,20 @@ def sentiment(title: str = "", snippet: str = "") -> int:
 def classify(title: str = "", snippet: str = "") -> str:
     """Return the best-matching category for title+snippet, or 'other'.
 
-    Each keyword counts once per category; the category with the most matches wins,
-    ties broken by RULES order. Case-insensitive substring match.
+    Each keyword counts once per category; the category with the most matches
+    wins, ties broken by RULES order. Case-insensitive whole-word match.
     """
     text = f"{title or ''} {snippet or ''}".lower()
     best_cat = DEFAULT
     best_count = 0
-    for cat, keywords in RULES:
-        count = sum(1 for kw in keywords if kw in text)
+    for cat, patterns in _COMPILED:
+        count = sum(1 for pat in patterns if pat.search(text))
         if count > best_count:
             best_count = count
             best_cat = cat
     return best_cat if best_count > 0 else DEFAULT
+
+
+def categories() -> list[str]:
+    """Ordered list of supported categories."""
+    return [cat for cat, _ in RULES]

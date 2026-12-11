@@ -24,10 +24,12 @@ ANSWER_MODEL = os.getenv("ANSWER_MODEL", f"ollama_chat/{OLLAMA_TAG}")
 FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", f"ollama_chat/{OLLAMA_TAG}")
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
 EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "default")  # default | ollama
-# Chroma default = L2 distance on normalized vectors (range 0..2).
-# Calibrate with `tapal search "<text>" --debug` and inspect printed distances.
-# ~0.7 corresponds to cosine similarity of about 0.75 on normalized vectors.
-RAG_MAX_DISTANCE = 0.460763  # calibrated via tapal calibrate-rag
+# RAG distance thresholds (cosine distance, 0..2, lower = more similar).
+# A hit is accepted if distance <= RAG_STRICT, OR distance <= RAG_LOOSE AND at
+# least one content word of the query appears as a whole word in the hit's
+# title/snippet (hybrid vector + keyword acceptance).
+RAG_STRICT = float(os.getenv("RAG_STRICT", "0.45"))
+RAG_LOOSE = float(os.getenv("RAG_LOOSE", "0.70"))
 
 # --- Paths -----------------------------------------------------------------
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -59,6 +61,7 @@ CATEGORIES = [
     "politics",
     "economy",
     "weather",
+    "culture_sports",
     "other",
 ]
 
@@ -70,6 +73,9 @@ CATEGORY_COLOURS = {
     "civic": "#a855f7",
     "weather": "#14b8a6",
     "politics": "#9ca3af",
+    "economy": "#845ec2",
+    "environment": "#14b8a6",
+    "culture_sports": "#f6bd60",
     "other": "#000000",
 }
 
