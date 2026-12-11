@@ -1,15 +1,14 @@
-"""Multilingual briefing: articles grouped by category with links."""
+"""Briefing: articles grouped by category with links (English only)."""
 
 from __future__ import annotations
 
 from tapal.store import get_articles
-from tapal.llm import chat_completion
 
 
-def _render(df, lang: str) -> str:
+def _render(df) -> str:
     if df.empty:
         return "No articles yet. Run: tapal scrape"
-    lines = [f"Tapal briefing ({lang}) - {len(df)} articles"]
+    lines = [f"Tapal briefing - {len(df)} articles"]
     for cat, g in df.groupby("category"):
         label = cat or "other"
         lines.append(f"\n### {label} ({len(g)})")
@@ -20,21 +19,12 @@ def _render(df, lang: str) -> str:
                 lines.append(f"  AI summary: {a['summary']}")
             elif a.get("snippet"):
                 lines.append(f"  {str(a['snippet'])[:160]}")
-    text = "\n".join(lines)
-    if lang != "en":
-        try:
-            translated = chat_completion(
-                [{"role": "system", "content": f"Translate this news briefing into {lang}. Keep links and names unchanged."},
-                 {"role": "user", "content": text}],
-                temperature=0.2, max_tokens=1500)
-            if translated.strip():
-                return translated.strip()
-        except Exception:  # noqa: BLE001
-            lines.insert(1, f"(Translation unavailable for {lang}; showing English.)")
-            return "\n".join(lines)
-    return text
+    return "\n".join(lines)
 
 
 def brief(lang: str = "en") -> str:
+    """Print a briefing grouped by category (English only)."""
+    if lang != "en":
+        raise ValueError("Tapal briefing is English-only; use --lang en")
     df = get_articles(order_by="published DESC")
-    return _render(df, lang)
+    return _render(df)
