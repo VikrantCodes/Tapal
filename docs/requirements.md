@@ -32,7 +32,7 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 ## Non-functional
 - NFR1 Retry with exponential backoff on 429 and 5xx.
 - NFR2 No secrets committed; `.env` is gitignored.
-- NFR3 The dashboard starts with `streamlit run src/tapal/app.py` (or `make run`). No container runtime is required.
+- NFR3 The dashboard starts with `streamlit run src/tapal/app.py` (or `make run`).
 - NFR4 Core dependencies stay light (no torch).
 - NFR5 The UI shows a disclaimer: summaries are AI generated, check the source link.
 - NFR6 The dashboard must render with no LLM and no network: demo mode disables scraping and every LLM-backed path degrades to a warning.
@@ -50,7 +50,6 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR20 A benchmark run must never change the configured model. It reports a recommendation; switching is a manual decision.
 - NFR22 Production must not depend on a local machine or a localhost inference endpoint. Model serving is separate from the application and configured through the environment.
 - NFR23 Production storage must survive a redeploy: SQLite, ChromaDB and the saved UI settings live under one persistent directory, mounted at `/app/.cache`.
-- NFR24 The repository must be container-free: no Dockerfile, no compose file, no container in the deployment path. LM Studio and Ollama cannot run in a macOS container, so a container would add a layer without packaging anything useful.
 - NFR25 The active model must be selectable from the dashboard. The picker lists every model the active provider serves, switching must take effect without a restart, and the choice must persist so the dashboard and the CLI use the same model.
 - NFR26 Two themes, one set of tokens. Dark mode is pitch black (`#000000`) with white text; light mode is pure white (`#FFFFFF`) with black text. The same tokens drive the CSS and the map figure, so the two can never drift apart.
 - NFR27 Streamlit's own chrome must not leak into either theme: the header, toolbar and decoration are hidden, and every input, dropdown, popover, button and dataframe is restyled.
@@ -103,7 +102,7 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - `tapal schema-check` reports, per model, whether a JSON Schema is honoured.
 - `tapal bench` produces a JSON report with valid-JSON rate, accuracy, precision, recall, locality accuracy, summary consistency, latency, tokens per second and server memory, and leaves `MODEL_NAME` unchanged.
 - The dashboard renders with `MODEL_PROVIDER=lmstudio` and with `MODEL_PROVIDER=ollama`.
-- The repository contains no Dockerfile or compose file, and `make run` starts the dashboard natively.
+- `make run` starts the dashboard as a local process.
 - The theme toggle switches the page and the map between pitch black and pure white in one click, and the choice survives a restart.
 - No Streamlit chrome (white bar, unstyled dropdown, beige box) is visible in either theme.
 - The map shows Maharashtra, Karnataka, the Arabian Sea, both districts, the twelve talukas and key towns, and the legend sits outside the map area.
@@ -128,6 +127,8 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - A story with no pin shows a label, not an action.
 - The category key is in the sidebar, not on the map.
 - A headline is painted in the primary text colour in both themes.
+- Switching the provider in the settings moves the model list, the endpoint and the key with it.
+- The dispatch list keeps its scroll position across a re-run.
 - No place is labelled twice on the map, and no two labels overlap.
 - Zoom in, zoom out, reset and the pulse toggle all work without a page reload, and reset returns to the full Goa view.
 - Off-topic wire copy is tagged and excluded from the ticker, the map and the local feed.

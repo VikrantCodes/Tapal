@@ -34,7 +34,6 @@ from tapal import index, insights, router, settings, sqlqa
 from tapal.config import (
     CATEGORIES,
     DEMO_MODE,
-    MODEL_PROVIDER,
     SENTIMENTS,
     category_colours,
 )
@@ -44,6 +43,7 @@ from tapal.hooks import hook_line
 from tapal.llm import llm_available, provider_status
 from tapal.mapview import empty_figure, goa_map_figure
 from tapal.places import load_places, place_by_name
+from tapal import config, providers
 from tapal.providers import ProviderError, get_provider, set_active_model
 from tapal.scrapers import run_all
 from tapal.store import (
@@ -810,16 +810,23 @@ def _render_sync_bridge() -> None:
 
 
 def _available_models() -> tuple[list[str], str | None]:
-    """Models the active provider serves, plus a message when it cannot."""
+    """Models the active provider serves, plus a message when it cannot.
+
+    The list is asked for directly rather than taken from the health check:
+    the health verdict also reports whether the *selected* model is loaded,
+    and a user who has just switched provider must still be able to see the
+    models the new provider offers.
+    """
     try:
         provider = get_provider()
-        health = provider.health()
-        if not health.ok:
-            return [], health.detail or health.error or "provider unreachable"
-        models = health.models or ([provider.model] if provider.model else [])
+        models = provider.available_models()
+        if not models and provider.model:
+            models = [provider.model]
         return models, None
     except ProviderError as exc:
         return [], str(exc)
+    except Exception as exc:  # noqa: BLE001
+        return [], f"Provider unreachable: {exc}"
 
 
 def _apply_model_choice(model: str) -> None:
@@ -881,12 +888,23 @@ def _render_theme_switch() -> None:
     )
 
 
+def _active_provider() -> str:
+    """The provider in force right now.
+
+    It is read live rather than from the imported configuration, because the
+    settings popover can change it at run time.  Comparing against the
+    frozen value would make the app re-run for ever.
+    """
+    return providers.active_provider_name()
+
+
 def _provider_health() -> tuple[str, bool]:
     """The active provider's name and whether it is reachable."""
+    active = _active_provider()
     for entry in provider_status()["health"]:
-        if entry.provider == MODEL_PROVIDER:
+        if entry.provider == active:
             return entry.provider, bool(entry.ok)
-    return MODEL_PROVIDER, False
+    return active, False
 
 
 def _render_settings_popover() -> None:
@@ -896,14 +914,38 @@ def _render_settings_popover() -> None:
     ):
         st.markdown("##### Inference")
         providers_list = ["lmstudio", "ollama", "litellm"]
+        provider = _active_provider()
+
+        # The endpoint and the key belong to the provider.  The values in the
+        # environment describe the provider that was configured there, so they
+        # are only used for that one; every other provider gets its own
+        # default rather than the previous provider's address.
+        default_url, default_key = {
+            "lmstudio": ("http://localhost:1234/v1", "lm-studio"),
+            "ollama": ("http://localhost:11434", ""),
+            "litellm": ("", ""),
+        }.get(provider, ("", ""))
+        configured = config.MODEL_PROVIDER
+        url_value = default_url
+        key_value = default_key
+        if provider == configured:
+            url_value = os.environ.get("MODEL_BASE_URL", default_url)
+            key_value = os.environ.get("MODEL_API_KEY", default_key)
+
         chosen_provider = st.selectbox(
             "Provider", providers_list,
-            index=providers_list.index(MODEL_PROVIDER)
-            if MODEL_PROVIDER in providers_list else 0,
+            index=providers_list.index(provider)
+            if provider in providers_list else 0,
             key="settings_provider",
         )
-        if chosen_provider != MODEL_PROVIDER:
-            os.environ["MODEL_PROVIDER"] = chosen_provider
+        if chosen_provider != provider:
+            # Switching the provider re-lists the models, so the choice has to
+            # be applied before the model list is built.  It is remembered in
+            # the settings and applied to the process, rather than being
+            # written into the environment, where it would silently change
+            # the provider for every other session.
+            providers.set_active_provider(chosen_provider)
+            settings.set_setting("provider", chosen_provider)
             st.session_state["applied_model"] = ""
             st.rerun()
 
@@ -916,19 +958,44 @@ def _render_settings_popover() -> None:
                 if st.session_state.get("applied_model") in models
                 else models[0]
             )
+            # The widget remembers its value by key, so a model the new
+            # provider does not serve would stay selected and could never be
+            # changed.  The stored value is corrected first.
+            if st.session_state.get("settings_model") not in models:
+                st.session_state["settings_model"] = current
             chosen_model = st.selectbox(
                 "Model", models, index=models.index(current), key="settings_model"
             )
             if chosen_model != st.session_state.get("applied_model"):
                 _apply_model_choice(chosen_model)
                 st.session_state["applied_model"] = chosen_model
+            if remembered and remembered not in models:
+                st.caption(
+                    f"The saved model `{remembered}` is not served by "
+                    f"{_active_provider()}; using `{chosen_model}`."
+                )
         else:
             st.caption(problem or "Provider unreachable")
 
-        st.text_input("Model base URL", value=os.environ.get("MODEL_BASE_URL", ""),
-                      key="settings_base_url")
-        st.text_input("API key", value=os.environ.get("MODEL_API_KEY", ""),
-                      key="settings_api_key", type="password")
+        # The endpoint and the key belong to the provider.  A widget keeps
+        # its value by key, so the value is corrected here, in the same run
+        # in which the widget is rendered - a state set in a run where the
+        # widget was not rendered is discarded by Streamlit.
+        if st.session_state.get("settings_endpoint_provider") != provider:
+            st.session_state["settings_base_url"] = url_value
+            st.session_state["settings_api_key"] = key_value
+            st.session_state["settings_endpoint_provider"] = provider
+        st.text_input(
+            "Model base URL",
+            value=url_value,
+            key="settings_base_url",
+        )
+        st.text_input(
+            "API key",
+            value=key_value,
+            key="settings_api_key",
+            type="password",
+        )
 
         st.divider()
         st.markdown("##### Data")
@@ -937,7 +1004,215 @@ def _render_settings_popover() -> None:
         if st.button("Refresh data", key="settings_refresh", width="stretch", type="primary"):
             _run_refresh()
         st.caption(
-            f"Provider `{MODEL_PROVIDER}` · "
+            f"Provider `{_active_provider()}` · "
+            f"model `{st.session_state.get('applied_model') or 'default'}`"
+        )
+
+
+# -------------------------------------------------------------- model picker
+
+
+def _available_models() -> tuple[list[str], str | None]:
+    """Models the active provider serves, plus a message when it cannot.
+
+    The list is asked for directly rather than taken from the health check:
+    the health verdict also reports whether the *selected* model is loaded,
+    and a user who has just switched provider must still be able to see the
+    models the new provider offers.
+    """
+    try:
+        provider = get_provider()
+        models = provider.available_models()
+        if not models and provider.model:
+            models = [provider.model]
+        return models, None
+    except ProviderError as exc:
+        return [], str(exc)
+    except Exception as exc:  # noqa: BLE001
+        return [], f"Provider unreachable: {exc}"
+
+
+def _apply_model_choice(model: str) -> None:
+    """Make the chosen model the one the app uses, and remember it."""
+    set_active_model(model)
+    settings.set_selected_model(model)
+
+
+# --------------------------------------------------------------------- header
+
+
+THEME_OPTIONS = (
+    ("System", "Follow the operating system"),
+    ("Light", "Always use the light theme"),
+    ("Dark", "Always use the dark theme"),
+)
+
+
+def _set_theme(preference: str) -> None:
+    """Persist the theme preference and repaint."""
+    st.session_state.theme_preference = preference
+    settings.set_setting("theme_preference", preference)
+
+
+def _render_theme_switch() -> None:
+    """One icon button that opens the theme choices.
+
+    A three-option segmented block next to Refresh data made the toolbar
+    bulky.  A single hairline icon keeps it to one control, and the choices
+    live in a popover.
+    """
+    preference = st.session_state.get("theme_preference", "System")
+    with st.popover(
+        " ", key="tp_theme_popover", help="Theme: follow the system, light or dark"
+    ):
+        for key, label in THEME_OPTIONS:
+            with st.container(key=f"tp_theme_{key}"):
+                st.button(
+                    key,
+                    key=f"theme_btn_{key}",
+                    help=label,
+                    width="stretch",
+                    type="primary" if preference == key else "secondary",
+                    on_click=_set_theme,
+                    args=(key,),
+                )
+    # The bridge reads this to draw the right glyph on the trigger.
+    st.markdown(
+        f'<div id="tapal-theme-state" data-theme="{_esc(preference)}" '
+        f'style="display:none"></div>',
+        unsafe_allow_html=True,
+    )
+    # The bridge reads this to switch the compact card layout on.
+    st.markdown(
+        f'<div id="tapal-compact" '
+        f'data-compact="{1 if st.session_state.get("compact_cards") else 0}" '
+        f'style="display:none"></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _active_provider() -> str:
+    """The provider in force right now.
+
+    It is read live rather than from the imported configuration, because the
+    settings popover can change it at run time.  Comparing against the
+    frozen value would make the app re-run for ever.
+    """
+    return providers.active_provider_name()
+
+
+def _provider_health() -> tuple[str, bool]:
+    """The active provider's name and whether it is reachable."""
+    active = _active_provider()
+    for entry in provider_status()["health"]:
+        if entry.provider == active:
+            return entry.provider, bool(entry.ok)
+    return active, False
+
+
+def _render_settings_popover() -> None:
+    """The settings popover: provider, model, endpoints and data actions."""
+    with st.popover(
+        " ", key="tp_settings_popover", help="Provider, model and data settings"
+    ):
+        st.markdown("##### Inference")
+        providers_list = ["lmstudio", "ollama", "litellm"]
+        active = _active_provider()
+        chosen_provider = st.selectbox(
+            "Provider", providers_list,
+            index=providers_list.index(active)
+            if active in providers_list else 0,
+            key="settings_provider",
+        )
+        if chosen_provider != active:
+            # Switching the provider re-lists the models, so the choice has to
+            # be applied before the model list is built.  It is remembered
+            # in the settings and applied to the process, rather than being
+            # written into the environment, where it would silently change
+            # the provider for every other session.
+            providers.set_active_provider(chosen_provider)
+            settings.set_setting("provider", chosen_provider)
+            st.session_state["applied_model"] = ""
+            # The endpoint and the key belong to the provider, so they are
+            # cleared and fall back to the new provider's defaults.  A widget
+            # keeps its value by key, so they have to be reset explicitly.
+            for widget_key in ("settings_base_url", "settings_api_key"):
+                st.session_state.pop(widget_key, None)
+            st.rerun()
+
+        models, problem = _available_models()
+        if models:
+            remembered = settings.selected_model()
+            current = (
+                remembered if remembered in models
+                else st.session_state.get("applied_model")
+                if st.session_state.get("applied_model") in models
+                else models[0]
+            )
+            # The widget remembers its value by key, so a model the new
+            # provider does not serve would stay selected and could never be
+            # changed.  The stored value is corrected first.
+            if st.session_state.get("settings_model") not in models:
+                st.session_state["settings_model"] = current
+            chosen_model = st.selectbox(
+                "Model", models, index=models.index(current), key="settings_model"
+            )
+            if chosen_model != st.session_state.get("applied_model"):
+                _apply_model_choice(chosen_model)
+                st.session_state["applied_model"] = chosen_model
+            if remembered and remembered not in models:
+                st.caption(
+                    f"The saved model `{remembered}` is not served by "
+                    f"{_active_provider()}; using `{chosen_model}`."
+                )
+        else:
+            st.caption(problem or "Provider unreachable")
+
+        # The endpoint and the key belong to the provider.  The values in
+        # the environment describe the provider that was configured there,
+        # so they are only used for that one; every other provider gets its
+        # own default rather than the previous provider's address.
+        provider = _active_provider()
+        default_url, default_key = {
+            "lmstudio": ("http://localhost:1234/v1", "lm-studio"),
+            "ollama": ("http://localhost:11434", ""),
+            "litellm": ("", ""),
+        }.get(provider, ("", ""))
+        configured = config.MODEL_PROVIDER
+        url_value = default_url
+        key_value = default_key
+        if provider == configured:
+            url_value = os.environ.get("MODEL_BASE_URL", default_url)
+            key_value = os.environ.get("MODEL_API_KEY", default_key)
+        st.caption(f"PROBE provider={provider} configured={configured} url_value={url_value}")
+        # The endpoint and the key belong to the provider.  A widget keeps
+        # its value by key, so the value is corrected here, in the same run
+        # in which the widget is rendered - a state set in a run where the
+        # widget was not rendered is discarded by Streamlit.
+        if st.session_state.get("settings_endpoint_provider") != provider:
+            st.session_state["settings_base_url"] = url_value
+            st.session_state["settings_api_key"] = key_value
+            st.session_state["settings_endpoint_provider"] = provider
+        st.text_input(
+            "Model base URL",
+            value=url_value,
+            key="settings_base_url",
+        )
+        st.text_input(
+            "API key",
+            value=key_value,
+            key="settings_api_key",
+            type="password",
+        )
+
+        st.divider()
+        st.markdown("##### Data")
+        if st.button("Scrape now", key="settings_scrape", width="stretch", disabled=DEMO_MODE):
+            _run_scrape()
+        if st.button("Refresh data", key="settings_refresh", width="stretch", type="primary"):
+            _run_refresh()
+        st.caption(
+            f"Provider `{_active_provider()}` · "
             f"model `{st.session_state.get('applied_model') or 'default'}`"
         )
 
@@ -1002,15 +1277,22 @@ def _render_ask_model_controls() -> None:
     c1, c2 = st.columns([2, 3])
     with c1:
         providers_list = ["lmstudio", "ollama", "litellm"]
+        active = _active_provider()
         chosen_provider = st.selectbox(
             "Provider", providers_list,
-            index=providers_list.index(MODEL_PROVIDER)
-            if MODEL_PROVIDER in providers_list else 0,
+            index=providers_list.index(active)
+            if active in providers_list else 0,
             key="ask_provider",
         )
-        if chosen_provider != MODEL_PROVIDER:
-            os.environ["MODEL_PROVIDER"] = chosen_provider
+        if chosen_provider != active:
+            providers.set_active_provider(chosen_provider)
+            settings.set_setting("provider", chosen_provider)
             st.session_state["applied_model"] = ""
+            # The endpoint and the key belong to the provider, so they are
+            # cleared and fall back to the new provider's defaults.  A widget
+            # keeps its value by key, so they have to be reset explicitly.
+            for widget_key in ("settings_base_url", "settings_api_key"):
+                st.session_state.pop(widget_key, None)
             st.rerun()
     with c2:
         models, problem = _available_models()
@@ -1629,7 +1911,11 @@ def _run_scrape() -> None:
 def main() -> None:
     _init_state()
 
-    # Restore the saved theme preference before anything is drawn.
+    # Restore the saved provider and theme before anything is drawn.
+    saved_provider = settings.get_setting("provider", "")
+    if saved_provider:
+        providers.set_active_provider(saved_provider)
+
     if "theme_toggle" not in st.session_state:
         saved = settings.get_setting("theme_preference", "System")
         st.session_state.theme_preference = (
@@ -1853,7 +2139,8 @@ def main() -> None:
             )
         else:
             active = next(
-                (h for h in provider_status()["health"] if h.provider == MODEL_PROVIDER),
+                (h for h in provider_status()["health"]
+                 if h.provider == _active_provider()),
                 None,
             )
             if active is not None and not active.ok:

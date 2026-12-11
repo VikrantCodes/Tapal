@@ -1,6 +1,6 @@
 # Render blueprint for the Tapal dashboard.
 #
-# Render's NATIVE PYTHON buildpack - no container image, no Dockerfile.
+# Render's native Python buildpack.
 #
 # Production rules that this file encodes:
 #   * model serving is SEPARATE from the application.  The web service never

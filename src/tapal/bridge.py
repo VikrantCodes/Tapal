@@ -448,6 +448,26 @@ TEMPLATE = r"""
     button.textContent = currentlyOn ? "Pulse: Off" : "Pulse: On";
   }
 
+  // ---- keep the reader's place --------------------------------
+  // The feed pane is replaced whenever the app re-runs, which sends the
+  // reader back to the top.  The position is remembered and restored, so
+  // paging and filtering do not throw away where they were.
+  let feedElement = null;
+  let feedScroll = 0;
+
+  function keepFeedScroll() {
+    const feed = parentDoc.querySelector(".st-key-tp_feed_pane");
+    if (!feed) return;
+    if (feed !== feedElement) {
+      feedElement = feed;
+      if (feedScroll > 0) {
+        try { feed.scrollTop = feedScroll; } catch (e) { /* ignore */ }
+      }
+      return;
+    }
+    feedScroll = feed.scrollTop;
+  }
+
   // ---- refresh after every Streamlit rerun -------------------
   function refresh() {
     rememberHome();
@@ -461,6 +481,7 @@ TEMPLATE = r"""
     applyLevels();
     fitMap();
     syncPulse();
+    keepFeedScroll();
   }
 
   // Start the pulse when the figure with its frames first appears.

@@ -1,38 +1,24 @@
 # Deployment
 
-Tapal is a **native Python application**. There is no container image, no
-`docker compose` file and no container in the deployment path: the dashboard,
-the SQLite store, the ChromaDB index and the CLI all run directly on the host.
+Tapal is a **native Python application**. The dashboard, the SQLite store, the
+ChromaDB index and the CLI all run directly on the host, as ordinary local
+processes.
+
+| Component | Where it runs |
+|---|---|
+| Streamlit dashboard | A local Python process |
+| SQLite (`tapal.db`) | A file on disk |
+| ChromaDB (`.cache/chroma`) | A directory on disk |
+| Settings (`settings.json`) | A file on disk |
+| **LM Studio** | A macOS desktop application, serving an OpenAI-compatible API |
+| **Ollama** | A native macOS binary with a Metal runtime |
+
+A reproducible environment comes from the pinned dependency set in
+`requirements.txt` and `pyproject.toml` plus a virtualenv.
 
 ---
 
-## Why there is no Docker
-
-An audit of every runtime dependency:
-
-| Component | Where it runs | Containerisable? |
-|---|---|---|
-| Streamlit dashboard | Native Python | Technically yes, but it buys nothing here |
-| SQLite (`tapal.db`) | A file on disk | A container would still need a volume for it |
-| ChromaDB (`.cache/chroma`) | A directory on disk | A container would still need a volume for it |
-| XP / badge database | A SQLite file | Same |
-| **LM Studio** | macOS desktop application | **No** - there is no Linux image for it |
-| **Ollama** | Native macOS binary with a Metal runtime | **No** |
-
-The model server can never live in a container, so a containerised Tapal would
-have packaged the app while its most important dependency stayed outside,
-reached over `host.docker.internal`. That is more moving parts, not fewer.
-
-The remaining benefit - a reproducible Python environment - is already
-provided by the pinned dependency set in `requirements.txt` and
-`pyproject.toml`, plus a virtualenv. A container added a build step, a volume
-to manage and a second way for things to break, in exchange for nothing.
-
-**Conclusion: Docker was removed.** The repository is native-only.
-
----
-
-## Mode A - native macOS (the only supported local mode)
+## Local setup on macOS
 
 ### 1. Python environment
 
@@ -93,7 +79,7 @@ model picker in the top bar lists every model the active provider serves.
 
 ### 3. Storage
 
-Everything stays local and needs no container:
+Everything stays local:
 
 ```
 .cache/tapal.db        SQLite article store
@@ -119,7 +105,7 @@ endpoint.** LM Studio is a desktop application and does not exist on a Render
 host, so model serving has to be separated from the application.
 
 `render.yaml` is a Render blueprint that uses Render's **native Python
-buildpack** - no container image:
+buildpack**:
 
 * `buildCommand` installs the pinned dependencies into Render's Python
   environment.

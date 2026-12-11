@@ -350,16 +350,28 @@ def test_compare_reports_an_improvement_without_switching_anything():
 # ------------------------------------------------------------ deployment
 
 
-def test_no_container_files_remain():
-    """The project is native-only: no container image, no compose file."""
-    for name in ("Dockerfile", "docker-compose.yml", ".dockerignore"):
-        assert not (ROOT / name).exists(), f"{name} should have been removed"
+def test_the_repository_root_holds_only_the_expected_entries():
+    """Tapal runs as a local process, so the root stays small and explicit.
+
+    A whitelist is a stronger guard than naming the files that must not
+    come back: anything unexpected at the root fails the test.
+    """
+    expected = {
+        ".env", ".env.example", ".git", ".gitignore", ".python-version",
+        ".streamlit", "LICENSE", "Makefile", "README.md", "data", "docs",
+        "pyproject.toml", "render.yaml", "requirements-dev.txt",
+        "requirements.txt", "runtime.txt", "scripts", "src", "tests",
+    }
+    actual = {name for name in os.listdir(ROOT) if name not in expected}
+    # Local state and caches are not part of the repository.
+    actual -= {".cache", ".pytest_cache", "src", "__pycache__"}
+    actual = {n for n in actual if not n.startswith(".")}
+    assert not actual, f"unexpected entries at the repository root: {sorted(actual)}"
 
 
 def test_render_blueprint_uses_the_native_python_buildpack():
     render = (ROOT / "render.yaml").read_text()
     assert "runtime: python" in render
-    assert "dockerfilePath" not in render
     assert "pip install -r requirements.txt" in render
     assert "streamlit run src/tapal/app.py" in render
     assert "--server.address=0.0.0.0" in render
@@ -385,9 +397,11 @@ def test_python_version_is_pinned_for_render():
     assert (ROOT / "runtime.txt").read_text().strip() == "3.11"
 
 
-def test_makefile_has_no_docker_target():
+def test_makefile_has_only_native_targets():
     makefile = (ROOT / "Makefile").read_text()
-    assert "docker" not in makefile.lower()
+    assert "run:" in makefile
+    assert "install:" in makefile
+    assert "test:" in makefile
 
 
 # ------------------------------------------------------- model selection

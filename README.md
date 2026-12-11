@@ -204,11 +204,8 @@ tapal demo            # loads data/sample_articles.csv into .cache/demo.db and s
 
 ### Deployment
 
-Tapal is a **native Python application**: no container image, no `docker compose`
-file, no container anywhere in the deployment path. Docker was audited and removed —
-LM Studio and Ollama are desktop and native applications that cannot run in a macOS
-container, so a container would have packaged the app while its most important
-dependency stayed outside.
+Tapal is a **native Python application**. Everything runs as a local process: the
+dashboard, the SQLite store, the Chroma index and the CLI.
 
 ```bash
 # local
@@ -218,9 +215,9 @@ make run
 cp render.yaml <your-repo>   # then New > Blueprint in the Render dashboard
 ```
 
-See **[docs/deployment.md](docs/deployment.md)** for the full rationale, the native
-macOS walkthrough, and the production rules (persistent storage, a separately hosted
-inference endpoint, never `localhost`).
+See **[docs/deployment.md](docs/deployment.md)** for the native macOS walkthrough and
+the production rules (persistent storage, a separately hosted inference endpoint,
+never `localhost`).
 
 ### CLI
 

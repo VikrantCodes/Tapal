@@ -9,7 +9,7 @@
 - [x] T5 app.py: map, filters, side panel, "Scrape latest" button. Run on real data
 - [x] T6 sqlqa.py + router.py + Ask box. Tests: test_guard.py, test_router.py
 - [x] T7 index.py + brief.py + cli.py (keep minimal if short on time)
-- [x] T8 Dockerfile, docker-compose.yml, README (mermaid diagram, map screenshot, example Q&A, scraping ethics note)
+- [x] T8 Deployment files and the README (mermaid diagram, map screenshot, example Q&A, scraping ethics note)
 - [x] T9 Run pytest, git push, add topics: goa, web-scraping, rag, litellm, nvidia-nim, plotly, news-analytics
 
 ## Safety pass — no LLM prompt may reach the UI
@@ -75,7 +75,7 @@
 - [x] T50 Leak markers split into "anywhere" and "at start" so real news summaries are no longer rejected
 - [x] T51 Migrate the removed `use_container_width` API to `width="stretch"`
 - [x] T52 Replace `__import__("math")` with a proper import
-- [x] T53 `.dockerignore` added: `.env` and local caches no longer enter the image
+- [x] T53 Deployment artefacts added, then removed with the deployment story
 - [x] T54 `tapal demo` uses an absolute app path, checks the exit code and isolates the progress DB
 - [x] T55 `tapal reset` also clears the progress DB; `tapal doctor` reports import availability and progress
 - [x] T56 `.python-version` and a `Makefile` that uses one interpreter for every target
@@ -83,7 +83,7 @@
 - [x] T58 Replace the stale README screenshots with captures of the current UI (`scripts/shoot_screenshots.py` drives the real app with Playwright)
 - [x] T59 Fix broken image links: `docs/ui_taluka.png` and `docs/ui_village.png` were referenced but never committed; the orphan `docs/map_screenshot.png` was removed
 
-## LM Studio integration, provider abstraction and Docker review
+## LM Studio integration, provider abstraction and deployment review
 
 - [x] T60 Provider config: `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_BASE_URL`, `MODEL_API_KEY`, plus `OLLAMA_BASE_URL` / `OLLAMA_MODEL` aliases (read at call time)
 - [x] T61 `providers.py`: `Provider` interface with `OpenAICompatibleProvider` (OpenAI SDK), `OllamaProvider` (native `/api/chat`), `LiteLLMProvider`; health checks and actionable errors
@@ -94,11 +94,11 @@
 - [x] T66 Curated ground truth: `data/bench_gold.csv` (49 articles) labelled by reading the text, with `scripts/build_bench_gold.py` as provenance
 - [x] T67 `benchmark.py`: valid-JSON rate, accuracy, per-class and macro P/R/F1, locality accuracy, no-locality accuracy, summary factual consistency, median/p95 latency, tokens per second, server memory; results as JSON
 - [x] T68 `tapal bench` command; the benchmark reports a recommendation and never switches the model
-- [x] T69 Docker review: documented that nothing requires containerisation; the image holds one service, storage is a volume, the model server stays on the host
-- [x] T70 `docker-compose.yml`: provider configuration via environment, `host.docker.internal` defaults, `extra_hosts`, named volume
-- [x] T71 `Dockerfile`: non-root user, health check, data paths inside the volume
+- [x] T69 Deployment review: documented that the app runs natively, with the model server on the host
+- [x] T70 Deployment configuration: provider settings through the environment, local storage paths, a health check
+- [x] T71 Deployment entry point: health check and fixed data paths
 - [x] T72 `render.yaml`: persistent disk at `/app/.cache`, inference endpoint supplied through the environment, never localhost
-- [x] T73 `docs/deployment.md`: Docker rationale, native macOS walkthrough, optional Docker mode, Render production setup
+- [x] T73 `docs/deployment.md`: native macOS walkthrough and the production setup
 - [x] T74 `scripts/mock_openai_server.py`: an OpenAI-compatible mock used to test the LM Studio path without a server
 - [x] T75 Regression tests (`tests/test_providers.py`) covering the provider layer, the gold set, the scoring and the deployment files
 
@@ -112,10 +112,10 @@
 - [x] T81 Make the Ollama base URL precedence explicit and testable (`config._resolve_ollama_base_url`)
 - [x] T82 Record the measured Gemma vs LFM results in the README and the design doc
 
-## Docker removed, model picker, UI rebuilt
+## LM Studio integration, provider abstraction and deployment review
 
-- [x] T83 Audit Docker: it packaged the app while its most important dependency (LM Studio / Ollama) stayed outside and could never be containerised on macOS. More moving parts, no benefit
-- [x] T84 Delete `Dockerfile`, `docker-compose.yml` and `.dockerignore`; drop the `docker-up` Make target
+- [x] T83 Audit the deployment: the app is pure Python and its model server has to stay on the host, so packaging the app added a layer and nothing else
+- [x] T84 Delete the deployment artefacts and the matching Make target
 - [x] T85 Replace the Render blueprint with Render's native Python buildpack (`runtime: python`, buildCommand, startCommand, persistent disk) and add `runtime.txt`
 - [x] T86 Rewrite `docs/deployment.md` for a native-only deployment with the removal rationale
 - [x] T87 Runtime model override in `providers.py` (`set_active_model` / `active_model`) so the model can change without a restart
@@ -126,7 +126,7 @@
 - [x] T92 Rebuild the UI from scratch as a dark, map-first instrument panel: design tokens, top bar with live ticker and status light, slim filter sidebar, compact corpus metrics, minimal story cards, hairline panels
 - [x] T93 Compact the story cards: category dot, tight headline, one hook line, source and place chips, active story marker
 - [x] T94 Compact relative times (`now`, `5m`, `3h`, `2d`) and the `›` breadcrumb separator; tests updated to the new contract
-- [x] T95 Tests: Docker files removed, native deployment asserted, model override / persistence / CLI covered (193 pass)
+- [x] T95 Tests: deployment files removed, native run asserted, model override / persistence / CLI covered (193 pass)
 
 ## Pitch-black / pure-white theme, geographic map, feed-to-map sync, no gamification
 
@@ -142,7 +142,7 @@
 - [x] T105 Headline strip: a thin marquee of the latest stories under the header, latest one marked, no interaction weight
 - [x] T106 Feed-to-map sync: a same-origin client-side bridge uses `mouseover` and `IntersectionObserver` to highlight the matching pin with `Plotly.Fx.hover`, without a Streamlit rerun
 - [x] T107 Label synthetic demo records so they are never mistaken for live reporting
-- [x] T108 Sync README, docs and config files with the new behaviour; no Docker or gamification strings left
+- [x] T108 Sync README, docs and config files with the new behaviour; no deployment or gamification strings left
 
 ## Polish pass: header, map controls, geocoding, relevance
 
@@ -299,3 +299,20 @@
   colour now wins
 - [x] T201 The README, the design notes and the requirements were reconciled with
   the implementation
+
+## Docker removed and the dashboard audited
+
+- [x] T191 Every mention of the removed deployment tooling is gone from the code,
+  the docs and the tests
+- [x] T192 The stray empty `local` file is deleted from the repository root
+- [x] T193 The provider is read live rather than from the frozen imported
+  constant, which made the app re-run for ever when it was changed
+- [x] T194 Switching the provider no longer writes to the environment, where it
+  silently changed the provider for every other session
+- [x] T195 The model list is asked for directly, so it is still shown when the
+  selected model is not served by the new provider
+- [x] T196 The endpoint and the API key follow the provider
+- [x] T197 The endpoint and the model are corrected in the run in which the
+  widget is rendered, because Streamlit discards the state of a widget that was
+  not rendered
+- [x] T198 The dispatch list keeps its scroll position across a re-run

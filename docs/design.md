@@ -89,6 +89,20 @@ once. Streamlit's own header, toolbar and decoration are hidden and every input,
 dropdown, popover, button and dataframe is restyled, so no white bar or beige box
 survives in dark mode.
 
+## Switching provider at run time
+The dashboard can switch provider without editing `.env`.  The choice is applied to
+the process through `providers.set_active_provider()` and remembered in
+`settings.json`; it is deliberately **not** written to the environment, which every
+session of the same process shares.
+
+Three things move together when the provider changes: the model list, the endpoint
+and the API key.  The model list is asked for directly rather than taken from the
+health check, because the health verdict also reports whether the *selected* model is
+loaded - and a user who has just switched provider must still see the models the new
+provider offers.  A widget remembers its value by key, so the endpoint and the model
+are corrected in the run in which they are rendered: a state set in a run where the
+widget was not rendered is discarded by Streamlit.
+
 ## Asking the database
 `sqlqa` builds a parameterised statement and returns the parameters with it.
 Every statement is checked against the SELECT-only guard, and the placeholder
@@ -255,12 +269,6 @@ reports a recommendation and never changes `MODEL_NAME`.
 One supported mode, documented in `docs/deployment.md`: native macOS (virtualenv,
 local Streamlit, local SQLite and ChromaDB, LM Studio or Ollama on the host).
 
-There is no container in the project. It was audited and removed: the app is pure
-Python, SQLite is a file, ChromaDB is a library, and neither LM Studio nor Ollama can
-run in a macOS container - so a container would have packaged the app while its most
-important dependency stayed outside, reached over `host.docker.internal`. That is
-more moving parts, not fewer.
-
 Production (Render, `render.yaml`) uses Render's native Python buildpack:
 `buildCommand` installs the pinned dependencies, `startCommand` launches Streamlit
 bound to `0.0.0.0`, and a persistent disk mounted at `/app/.cache` keeps SQLite,
@@ -292,5 +300,5 @@ System: "You label Goa news headlines. Return only a JSON list, one object per i
 - Scrape politely: robots.txt, delays, no full-text storage.
 
 ## Deployment
-Native only. No Dockerfile, no compose file, no container in the path. See
-docs/deployment.md for the rationale and the production rules.
+Native only: the dashboard, the database, the vector index and the CLI all run
+as local processes. See docs/deployment.md for the production rules.

@@ -114,6 +114,16 @@ class Provider:
     def list_models(self) -> list[str]:
         raise NotImplementedError
 
+    def available_models(self) -> list[str]:
+        """Every model this provider serves, whether or not one is selected.
+
+        This is deliberately separate from :meth:`health`, which also
+        reports whether the *selected* model is loaded.  A user who has just
+        switched provider must still be able to see, and pick, the models the
+        new provider offers.
+        """
+        return self.list_models()
+
     def health(self) -> Health:
         """Check that the endpoint is reachable and list the models it serves."""
         try:
@@ -675,15 +685,30 @@ def _env(name: str, fallback: str = "") -> str:
     return os.environ.get(name, fallback).strip()
 
 
+# The provider chosen at run time, for example from the dashboard's
+# settings.  It takes precedence over the environment, so the dashboard can
+# switch provider without editing .env or restarting.
+_ACTIVE_PROVIDER: str = ""
+
+
+def set_active_provider(name: str | None) -> None:
+    """Set the provider to use for the current process."""
+    global _ACTIVE_PROVIDER
+    _ACTIVE_PROVIDER = (name or "").strip().lower()
+
+
 def active_provider_name() -> str:
     """The provider that is in effect right now.
 
-    The environment wins; the configuration value is the fallback.  Both are
-    read live so that :func:`get_provider` and the capability checks in
-    :mod:`tapal.llm` can never disagree about which provider is active.
+    Precedence: the run-time choice, then the environment, then the
+    configured default.  All three are read live so that
+    :func:`get_provider` and the capability checks in :mod:`tapal.llm` can
+    never disagree about which provider is active.
     """
     from tapal import config
 
+    if _ACTIVE_PROVIDER:
+        return _ACTIVE_PROVIDER
     return (_env("MODEL_PROVIDER", config.MODEL_PROVIDER) or "ollama").lower()
 
 
