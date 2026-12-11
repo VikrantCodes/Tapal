@@ -17,6 +17,9 @@ from tapal.config import chroma_dir as config_chroma_dir, EMBED_PROVIDER, LLM_TI
 
 logger = logging.getLogger("tapal.index")
 
+_COLLECTION_NAME = "articles"
+_COSINE_METADATA = {"hnsw:space": "cosine"}
+
 _collection = None
 
 _STOPWORDS = {
@@ -43,8 +46,20 @@ def get_collection():
         chroma_dir = config_chroma_dir()
         os.makedirs(chroma_dir, exist_ok=True)
         client = chromadb.PersistentClient(path=chroma_dir)
-        _collection = client.get_or_create_collection("articles")
+        try:
+            _collection = client.get_collection(_COLLECTION_NAME)
+        except Exception:
+            _collection = client.create_collection(_COLLECTION_NAME, metadata=_COSINE_METADATA)
     return _collection
+
+
+def collection_metric_name() -> str:
+    """Return the distance metric name of the collection (e.g. 'cosine' or 'l2')."""
+    try:
+        meta = get_collection().metadata or {}
+    except Exception:
+        return "unknown"
+    return str(meta.get("hnsw:space", "l2"))
 
 
 def _embed(texts: list[str]) -> list[list[float]] | None:
@@ -162,12 +177,14 @@ def _keyword_fallback(query: str, top_k: int, db_path: str | None = None) -> lis
     return [item for _count, _id, item in scored[:top_k]]
 
 
-def search(query: str, top_k: int = 5, db_path: str | None = None) -> list[dict]:
+def search(query: str, top_k: int = 5, db_path: str | None = None,
+           allow_fallback: bool = True) -> list[dict]:
     """Semantic search with distance threshold, then hybrid keyword fallback.
 
-    Vector hits above RAG_MAX_DISTANCE are dropped. If zero vector hits remain,
-    a keyword search (content words only) is tried; each hit is labelled with
-    its source ("vector" or "keyword"). Never raises.
+    Vector hits above RAG_MAX_DISTANCE are dropped. If zero vector hits remain
+    and ``allow_fallback`` is true, a keyword search (content words only) is
+    tried; each hit is labelled with its source ("vector" or "keyword"). Never
+    raises.
     """
     top_k = max(1, min(top_k, 20))
     try:
@@ -175,10 +192,10 @@ def search(query: str, top_k: int = 5, db_path: str | None = None) -> list[dict]
         count = col.count()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Chroma collection unreadable: %s", exc)
-        return _keyword_fallback(query, top_k, db_path)
+        return _keyword_fallback(query, top_k, db_path) if allow_fallback else []
 
     if count == 0:
-        return _keyword_fallback(query, top_k, db_path)
+        return _keyword_fallback(query, top_k, db_path) if allow_fallback else []
 
     embeddings = _embed([query]) if EMBED_PROVIDER == "ollama" else None
     try:
@@ -188,7 +205,7 @@ def search(query: str, top_k: int = 5, db_path: str | None = None) -> list[dict]
             res = col.query(query_texts=[query], n_results=top_k)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Chroma query failed: %s", exc)
-        return _keyword_fallback(query, top_k, db_path)
+        return _keyword_fallback(query, top_k, db_path) if allow_fallback else []
 
     out: list[dict] = []
     ids = res.get("ids", [[]])[0]
@@ -209,17 +226,17 @@ def search(query: str, top_k: int = 5, db_path: str | None = None) -> list[dict]
     if out:
         return out
     # Hybrid fallback: no vector hits passed the threshold -> keyword search.
-    return _keyword_fallback(query, top_k, db_path)
+    return _keyword_fallback(query, top_k, db_path) if allow_fallback else []
 
 
 def search_debug(query: str, top_k: int = 5) -> dict:
     """Debug search: return top 5 hits with RAW distances (even above threshold),
-    plus the threshold and embedder name. Used to calibrate RAG_MAX_DISTANCE.
+    plus the threshold, embedder name, and metric name. Used to calibrate
+    RAG_MAX_DISTANCE.
 
-    Chroma's default embedding space is L2 distance on normalized vectors
-    (range 0..2).  A distance of ~0.7 corresponds to cosine similarity of
-    roughly 0.75.  Calibrate RAG_MAX_DISTANCE by inspecting the distances
-    printed here: lower = stricter, higher = looser.
+    Chroma's embedding space distance depends on the metric: cosine distance
+    ranges 0..2 (lower = more similar).  Calibrate RAG_MAX_DISTANCE by
+    inspecting the distances printed here: lower = stricter, higher = looser.
     """
     top_k = max(1, min(top_k, 20))
     embedder = "ollama/nomic-embed-text" if EMBED_PROVIDER == "ollama" else "chromadb/default"
@@ -228,6 +245,7 @@ def search_debug(query: str, top_k: int = 5) -> dict:
         "top_k": top_k,
         "threshold": RAG_MAX_DISTANCE,
         "embedder": embedder,
+        "metric": collection_metric_name(),
         "hits": [],
     }
     try:
@@ -270,8 +288,11 @@ def search_debug(query: str, top_k: int = 5) -> dict:
     return result
 
 
-def rebuild(db_path: str | None = None) -> int:
-    """Rebuild the Chroma collection from SQLite. Returns number indexed."""
+def rebuild(db_path: str | None = None) -> tuple[int, int, str]:
+    """Rebuild the Chroma collection (cosine space) from SQLite.
+
+    Returns (number indexed, final collection count, metric name).
+    """
     from tapal.config import db_path as config_db_path
     from tapal.store import connect
 
@@ -284,17 +305,19 @@ def rebuild(db_path: str | None = None) -> int:
     finally:
         conn.close()
     if not rows:
-        return 0
-    col = get_collection()
+        return 0, 0, collection_metric_name()
+
+    # Recreate the collection with cosine distance so rebuild always uses it.
+    global _collection
+    _collection = None
+    client = chromadb.PersistentClient(path=config_chroma_dir())
     try:
-        all_ids = col.get().get("ids", [])
-        if all_ids:
-            col.delete(ids=all_ids)
+        client.delete_collection(_COLLECTION_NAME)
     except Exception:  # noqa: BLE001
-        try:
-            col.delete()
-        except Exception:  # noqa: BLE001
-            pass
+        pass
+    col = client.create_collection(_COLLECTION_NAME, metadata=_COSINE_METADATA)
+    _collection = col
+
     total = 0
     for i in range(0, len(rows), 100):
         batch = rows[i : i + 100]
@@ -317,4 +340,109 @@ def rebuild(db_path: str | None = None) -> int:
         final_count = col.count()
     except Exception:  # noqa: BLE001
         final_count = total
-    return total, final_count
+    return total, final_count, collection_metric_name()
+
+
+def _write_rag_max_distance(value: float) -> None:
+    """Persist the suggested RAG_MAX_DISTANCE into src/tapal/config.py."""
+    import os
+
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py")
+    with open(config_path, encoding="utf-8") as fh:
+        content = fh.read()
+    import re
+
+    new_line = f"RAG_MAX_DISTANCE = {value:.6f}  # calibrated via tapal calibrate-rag"
+    content, n = re.subn(
+        r"^RAG_MAX_DISTANCE = .*$",
+        new_line,
+        content,
+        flags=re.M,
+    )
+    if n == 0:
+        content += f"\n{new_line}\n"
+    with open(config_path, "w", encoding="utf-8") as fh:
+        fh.write(content)
+
+
+def calibrate_rag(probes_path: str = "data/rag_probes.json", demo_csv: str = "data/sample_articles.csv",
+                  top_k: int = 10) -> str:
+    """Calibrate RAG_MAX_DISTANCE using demo data and probe queries.
+
+    Indexes the synthetic demo data into a *temporary* Chroma collection
+    (cosine space), runs each probe, and prints the expected-hit distance and
+    best-wrong-hit distance per probe.  Suggests a threshold between the two
+    groups and writes it to config.py as RAG_MAX_DISTANCE.
+    """
+    import csv
+    import json
+    import tempfile
+
+    import chromadb
+
+    probes = json.load(open(probes_path, encoding="utf-8"))
+    demo_rows = []
+    with open(demo_csv, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            demo_rows.append(r)
+
+    tmpdir = tempfile.mkdtemp(prefix="tapal-calibrate-")
+    client = chromadb.PersistentClient(path=tmpdir)
+    col = client.create_collection("calibrate", metadata=_COSINE_METADATA)
+
+    ids = [str(i) for i in range(len(demo_rows))]
+    docs = [(r.get("title", "") or "") + " " + (r.get("snippet", "") or "") for r in demo_rows]
+    metas = [
+        {"title": r.get("title", "") or "", "source": r.get("source", "") or "", "link": r.get("link", "") or ""}
+        for r in demo_rows
+    ]
+    col.add(ids=ids, documents=docs, metadatas=metas)
+
+    lines = [
+        f"calibrate-rag: {len(probes)} probes, {len(demo_rows)} demo docs, metric={collection_metric_name()}",
+    ]
+    expected_dists: list[float] = []
+    wrong_dists: list[float] = []
+    for probe in probes:
+        q = probe["query"]
+        expected_sub = str(probe.get("expected_title", "")).lower()
+        res = col.query(query_texts=[q], n_results=top_k)
+        ids_q = res.get("ids", [[]])[0]
+        docs_q = res.get("documents", [[]])[0]
+        dists_q = res.get("distances", [[]])[0]
+        exp_dist = None
+        wrong_dist = None
+        for i in range(len(ids_q)):
+            d = dists_q[i]
+            title = (docs_q[i] or "").lower()
+            if expected_sub and expected_sub in title:
+                exp_dist = d
+            else:
+                if wrong_dist is None or (d is not None and d < wrong_dist):
+                    wrong_dist = d
+        if exp_dist is not None:
+            expected_dists.append(exp_dist)
+        if wrong_dist is not None:
+            wrong_dists.append(wrong_dist)
+        exp_s = f"{exp_dist:.4f}" if exp_dist is not None else "NOT FOUND"
+        wrong_s = f"{wrong_dist:.4f}" if wrong_dist is not None else "NONE"
+        lines.append(f"  {q}: expected={exp_s}  best_wrong={wrong_s}")
+
+    if expected_dists and wrong_dists:
+        suggested = (max(expected_dists) + min(wrong_dists)) / 2
+    elif expected_dists:
+        suggested = max(expected_dists) * 1.25
+    elif wrong_dists:
+        suggested = min(wrong_dists) * 0.75
+    else:
+        suggested = RAG_MAX_DISTANCE
+
+    lines.append("")
+    lines.append(f"max expected distance: {max(expected_dists):.4f}" if expected_dists else "max expected distance: N/A")
+    lines.append(f"min wrong distance: {min(wrong_dists):.4f}" if wrong_dists else "min wrong distance: N/A")
+    lines.append(f"suggested RAG_MAX_DISTANCE: {suggested:.4f}")
+    lines.append(f"current RAG_MAX_DISTANCE: {RAG_MAX_DISTANCE}")
+    _write_rag_max_distance(suggested)
+    lines.append(f"updated config.py RAG_MAX_DISTANCE to {suggested:.4f}")
+    return "\n".join(lines)
+

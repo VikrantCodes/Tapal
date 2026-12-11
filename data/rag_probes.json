@@ -1,0 +1,12 @@
+[
+  {"query": "coastal road Palolem rainfall", "expected_title": "coastal road near Palolem"},
+  {"query": "fish-market fire Margao wharf", "expected_title": "fish-market fire reported at Margao wharf"},
+  {"query": "new bus route Panaji Mapusa", "expected_title": "new bus route announced for Panaji to Mapusa"},
+  {"query": "school building collapse drill Bicholim", "expected_title": "school building collapse drill in Bicholim"},
+  {"query": "temple festival postponement Ponda", "expected_title": "temple festival postponement in Ponda"},
+  {"query": "power outage Vasco suburb", "expected_title": "power outage notice for Vasco suburb"},
+  {"query": "shark sighting Calangute beach", "expected_title": "shark sighting off Calangute beach"},
+  {"query": "minister visit Canacona village", "expected_title": "minister visit to a Canacona village"},
+  {"query": "casino raid Panaji", "expected_title": "casino raid in Panaji"},
+  {"query": "landslide Ghat road Valpoi", "expected_title": "landslide blocking the Ghat road near Valpoi"}
+]
