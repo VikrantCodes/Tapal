@@ -1,14 +1,25 @@
-"""goa.gov.in scraper - /know-goa/news/ listing + article page for snippet."""
+"""goa.gov.in scraper - /know-goa/news/ listing + article page for real date.
+
+Each listing item links to an item page whose body carries the real publish
+date ("Panaji : December 10, 2026").  We fetch every item page, parse that
+date, keep only items from the last 60 days, and drop items whose date cannot
+be parsed (logging how many were dropped).
+"""
 
 from __future__ import annotations
 
+import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html import unescape
 
 from bs4 import BeautifulSoup
 
 from tapal.scrapers.base import Article, ScraperBase, fetch
+
+logger = logging.getLogger("tapal.scrapers.govgoa")
+
+_ITEM_DATE_RE = re.compile(r":\s*([A-Za-z]+ \d{1,2}, \d{4})")
 
 
 class GovGoaScraper(ScraperBase):
@@ -20,6 +31,7 @@ class GovGoaScraper(ScraperBase):
         return self.news_url
 
     def parse(self, html_or_xml: str, url: str) -> list[Article]:
+        """Extract title, link and snippet from the news listing (no date yet)."""
         soup = BeautifulSoup(html_or_xml or "", "html.parser")
         articles: list[Article] = []
         seen = set()
@@ -35,10 +47,6 @@ class GovGoaScraper(ScraperBase):
                 continue
             seen.add(href)
             title = unescape(a.get_text(" ", strip=True))
-            date_span = h2.find("span", class_="date")
-            published = ""
-            if date_span:
-                published = _to_iso(date_span.get_text(" ", strip=True))
             snippet = _first_paragraph(article)
             articles.append(
                 Article(
@@ -46,7 +54,7 @@ class GovGoaScraper(ScraperBase):
                     link=href,
                     snippet=snippet,
                     source=self.name,
-                    published=published,
+                    published="",
                 )
             )
         return articles
@@ -56,19 +64,43 @@ class GovGoaScraper(ScraperBase):
         if resp is None:
             return []
         articles = self.parse(resp.text, self.news_url)
-        return articles[: limit or len(articles)]
+
+        kept: list[Article] = []
+        dropped = 0
+        cutoff = datetime.now(timezone.utc) - timedelta(days=60)
+        for art in articles:
+            page = fetch(art["link"])
+            if page is None:
+                dropped += 1
+                continue
+            published = _parse_item_date(page.text)
+            if published is None:
+                dropped += 1
+                continue
+            dt = datetime.strptime(published, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            if dt < cutoff:
+                dropped += 1
+                continue
+            art["published"] = published
+            kept.append(art)
+
+        logger.info("goa.gov.in: kept %d, dropped %d (older than 60 days or undatable)", len(kept), dropped)
+        return kept[: limit or len(kept)]
 
 
-def _to_iso(date_str: str) -> str:
-    """'10 Dec' -> current year ISO UTC."""
-    if not date_str:
-        return ""
+def _parse_item_date(text: str) -> str | None:
+    """Parse the real publish date from an item page ("Panaji : December 10, 2026")."""
+    if not text:
+        return None
+    m = _ITEM_DATE_RE.search(text)
+    if not m:
+        return None
     try:
-        dt = datetime.strptime(date_str.strip(), "%d %b")
-        dt = dt.replace(year=datetime.now().year)
+        dt = datetime.strptime(m.group(1), "%B %d, %Y")
+        dt = dt.replace(tzinfo=timezone.utc)
         return dt.strftime("%Y-%m-%d %H:%M:%S")
     except Exception:
-        return date_str
+        return None
 
 
 def _first_paragraph(article_el) -> str:
