@@ -72,6 +72,88 @@ def _rgba(hex_colour: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
+# Label levels of detail.  Each level is placed on its own and only the
+# levels that fit the current zoom are shown, so a dense area is not crowded
+# out at full zoom - its names appear when the user zooms in.
+LOD_STATE = "state"        # always visible: the state itself
+LOD_DISTRICT = "district"  # North Goa, South Goa
+LOD_TALUKA = "taluka"      # the twelve sub-districts
+LOD_DETAIL = "detail"      # towns and the localities that have stories
+
+# Zoom bands, as a fraction of the full map width.  The client-side bridge
+# reads these and shows the matching levels.
+LOD_BANDS = {
+    "taluka": 0.55,   # zoomed in to half the map: the talukas appear
+    "detail": 0.24,   # closer still: towns and localities appear
+}
+
+
+def _interior_points(
+    ring: list[tuple[float, float]], count: int = 4, pull: float = 0.55
+) -> list[tuple[float, float]]:
+    """Points inside a polygon, spread around its centroid.
+
+    A label is placed at the first candidate that fits, so a taluka whose
+    centroid is crowded - Tiswadi sits right beside Bardez and Panaji -
+    can still be labelled from an interior point.
+    """
+    pts = ring[:-1] if ring and ring[0] == ring[-1] else ring
+    if not pts:
+        return []
+    cx = sum(x for x, _ in pts) / len(pts)
+    cy = sum(y for _, y in pts) / len(pts)
+    out = [(cx, cy)]
+    if len(pts) < count:
+        return out
+    step = max(1, len(pts) // count)
+    for index in range(0, len(pts), step):
+        if len(out) > count:
+            break
+        px, py = pts[index]
+        out.append((cx + (px - cx) * pull, cy + (py - cy) * pull))
+    return out
+
+
+def _place_labels_by_level(
+    levels: dict[str, list[tuple[float, float, str, int]]],
+    occupied: list[tuple[float, float, float]],
+) -> dict[str, list[tuple[float, float, str, int]]]:
+    """Place each level of detail independently.
+
+    Levels are placed separately so a town label is not forced to dodge a
+    district label that is hidden at that zoom.  Within a level the usual
+    collision rules apply: one label per place, no boxes overlapping, and
+    nothing landing on a pin.
+
+    Each level is placed at the scale it will be *read* at.  A label is a
+    fixed number of pixels tall, so at 24% zoom it covers a quarter of the
+    map units it covers at full zoom; the spacing is scaled to match.  That
+    is what lets the dense North Goa talukas - Tiswadi, Bardez - find a
+    spot instead of being crowded out.
+    """
+    scale = {
+        LOD_STATE: 1.0,
+        LOD_DISTRICT: 1.0,
+        LOD_TALUKA: LOD_BANDS["taluka"],
+        LOD_DETAIL: LOD_BANDS["detail"],
+    }
+    placed: dict[str, list[tuple[float, float, str, int]]] = {}
+    for name, candidates in levels.items():
+        factor = scale.get(name, 1.0)
+        placed[name] = _place_labels(
+            candidates,
+            # The spacing, the pin clearance and the label box all scale
+            # with the zoom the level is read at; the nudge distance stays
+            # absolute, because a crowded label must be able to travel far
+            # enough to escape.
+            min_dist=0.075 * factor,
+            pin_clearance=0.030 * factor,
+            scale=factor,
+            occupied=occupied,
+        )
+    return placed
+
+
 def _polygon_centroid(ring: list[tuple[float, float]]) -> tuple[float, float]:
     """Simple centroid of a closed ring (lon, lat)."""
     pts = ring[:-1] if ring and ring[0] == ring[-1] else ring
@@ -150,6 +232,8 @@ def _place_labels(
     min_dist: float = 0.075,
     occupied: list[tuple[float, float, float]] | None = None,
     pin_clearance: float = 0.030,
+    nudge: float = 0.026,
+    scale: float = 1.0,
 ) -> list[tuple[float, float, str, int]]:
     """Place map labels without collisions.
 
@@ -167,7 +251,11 @@ def _place_labels(
         if not key or key in used:
             continue
         size = 12 if priority == 3 else (11 if priority <= 1 else 10)
+        # A label is a fixed number of pixels tall, so at 24% zoom it covers
+        # a quarter of the map units it covers at full zoom.
         half_w, half_h = _label_box(text, size)
+        half_w *= scale
+        half_h *= scale
 
         def clashes(px: float, py: float) -> bool:
             if any(
@@ -186,7 +274,10 @@ def _place_labels(
             nudged = None
             # Search outwards for a clear spot rather than dropping the
             # label: a missing place is worse than a moved one.
-            for radius in (0.024, 0.034, 0.046, 0.060, 0.076, 0.094, 0.114):
+            for radius in (
+                nudge * 0.92, nudge * 1.31, nudge * 1.77, nudge * 2.31,
+                nudge * 2.92, nudge * 3.62, nudge * 4.38,
+            ):
                 for angle in range(0, 360, 30):
                     rad = math.radians(angle)
                     nx = x + radius * math.cos(rad)
@@ -547,27 +638,62 @@ def goa_map_figure(
     ))
 
     # --------------------------------------------------------- 8. labels
-    # One label engine for every layer, so nothing is drawn twice and
-    # nothing overlaps: districts, talukas, key towns and story localities
-    # compete for the same space, in that order of importance.
-    candidates: list[tuple[float, float, str, int]] = []
+    # Labels come in levels of detail.  Each level is placed on its own and
+    # the bridge shows only the levels that fit the current zoom: districts
+    # when the whole state is shown, the talukas as you zoom in, and towns
+    # and localities when an area is focused.  A dense area is therefore
+    # never crowded out - its names wait for the zoom.
+    levels: dict[str, list[tuple[float, float, str, int]]] = {
+        LOD_STATE: [], LOD_DISTRICT: [], LOD_TALUKA: [], LOD_DETAIL: [],
+    }
+
+    # The state itself.
+    state_cx, state_cy = project(74.05, 15.40)
+    levels[LOD_STATE].append((state_cx, state_cy, "GOA", 0))
+
     for i, name in enumerate(district_text):
-        candidates.append((district_x[i], district_y[i], name, 0))
+        levels[LOD_DISTRICT].append((district_x[i], district_y[i], name, 0))
     for i, name in enumerate(taluka_text):
-        candidates.append((taluka_x[i], taluka_y[i], name, 1))
+        levels[LOD_TALUKA].append((taluka_x[i], taluka_y[i], name, 1))
+        # Alternative interior positions, tried in turn if the centroid is
+        # crowded.  A taluka is never dropped just because its centre is
+        # next to a neighbour's.
+        for feat in taluka_feats:
+            props = feat.get("properties", {})
+            if (props.get("sdtname") or props.get("name")) != name:
+                continue
+            rings = _rings_lonlat(feat)
+            if not rings:
+                break
+            for lon, lat in _interior_points(rings[0])[1:]:
+                x, y = project(lon, lat)
+                levels[LOD_TALUKA].append((x, y, name, 1))
+            break
+
+    # A name belongs to the most general level that has it: Canacona is a
+    # taluka, so it is not labelled again as a town.
+    named_higher = {
+        _label_key(name)
+        for level in (LOD_STATE, LOD_DISTRICT, LOD_TALUKA)
+        for _x, _y, name, _priority in levels[level]
+    }
+
     for name, (lat, lon) in KEY_TOWNS.items():
+        if _label_key(name) in named_higher:
+            continue
         x, y = project(lon, lat)
         # Offset town labels a little: towns often have a pin, and a label
         # sitting exactly on its marker reads as a jumble.
-        candidates.append((x + 0.013, y + 0.011, name, 2))
+        levels[LOD_DETAIL].append((x + 0.013, y + 0.011, name, 2))
 
-    ordered = sorted(place_counts.items(), key=lambda kv: -kv[1])
     story_names = {
-        name for name, count in ordered if count > 0
+        name for name, count in place_counts.items() if count > 0
     }
     for name in story_names:
+        if _label_key(name) in named_higher:
+            continue
         x, y = project(place_lon[name], place_lat[name])
-        candidates.append((x + 0.010, y + 0.008, name, 3))
+        levels[LOD_DETAIL].append((x + 0.010, y + 0.008, name, 3))
 
     # Pin positions are occupied: no label may land on a marker.  The
     # radius follows the marker size, so a busy pin reserves more room.
@@ -575,45 +701,55 @@ def goa_map_figure(
         (x, y, size * UNITS_PER_PIXEL)
         for x, y, size in zip(pin_x, pin_y, pin_size)
     ]
-    placed = _place_labels(candidates, occupied=occupied)
+    placed = _place_labels_by_level(levels, occupied)
+
     # The selected place always gets its label, even if it is crowded.
     if selected_locality and selected_locality in story_names:
         key = _label_key(selected_locality)
-        if not any(_label_key(t) == key for _x, _y, t, _p in placed):
+        if not any(
+            _label_key(t) == key for _x, _y, t, _p in placed[LOD_DETAIL]
+        ):
             x, y = project(place_lon[selected_locality], place_lat[selected_locality])
-            placed.append((x + 0.010, y + 0.008, selected_locality, 3))
+            placed[LOD_DETAIL].append(
+                (x + 0.010, y + 0.008, selected_locality, 3)
+            )
 
-    if placed:
+    # One trace per level per style, so the bridge can switch a whole
+    # level on and off with the zoom.
+    for level, items in placed.items():
+        if not items:
+            continue
         # A dark halo under each label keeps it readable over land and sea.
         fig.add_trace(go.Scatter(
-            x=[x + 0.005 for x, _y, _t, _pr in placed],
-            y=[y + 0.005 for x, _y, _t, _pr in placed],
-            mode="text", text=[t for _x, _y, t, _pr in placed],
+            x=[x + 0.005 for x, _y, _t, _pr in items],
+            y=[y + 0.005 for x, _y, _t, _pr in items],
+            mode="text", text=[t for _x, _y, t, _pr in items],
             textposition="middle center",
             textfont=dict(color=theme.label_halo, size=11),
             hoverinfo="skip", showlegend=False,
+            meta={"lod": level},
         ))
-        # One trace per style class, rather than one per label.
         styles: dict[tuple[str, int], list[tuple[float, float, str]]] = {}
-        for x, y, text, priority in placed:
+        for x, y, text, priority in items:
             selected = text == selected_locality
             if selected:
                 style = (theme.pin_select, 12)
             elif priority == 0:
                 style = (theme.muted, 11)
-            elif priority <= 1:
+            elif priority == 1:
                 style = (theme.label, 10)
             else:
                 style = (theme.label_dim, 10)
             styles.setdefault(style, []).append((x, y, text))
-        for (colour, size), items in styles.items():
+        for (colour, size), group in styles.items():
             fig.add_trace(go.Scatter(
-                x=[x for x, _y, _t in items],
-                y=[y for _x, y, _t in items],
-                mode="text", text=[t for _x, _y, t in items],
+                x=[x for x, _y, _t in group],
+                y=[y for _x, y, _t in group],
+                mode="text", text=[t for _x, _y, t in group],
                 textposition="middle center",
                 textfont=dict(color=colour, size=size),
                 hoverinfo="skip", showlegend=False,
+                meta={"lod": level},
             ))
     # The Arabian Sea, named.
     fig.add_trace(go.Scatter(
@@ -675,6 +811,9 @@ def goa_map_figure(
         "home_range": {"x": [view_x0, view_x1], "y": [view_y0, view_y1]},
         "pulse_trace": len(fig.data),
         "pulse_interval_ms": PULSE_INTERVAL_MS,
+        "full_span": view_x1 - view_x0,
+        "lod_bands": LOD_BANDS,
+        "lod_levels": [LOD_STATE, LOD_DISTRICT, LOD_TALUKA, LOD_DETAIL],
     }
 
     fig.update_layout(**layout)

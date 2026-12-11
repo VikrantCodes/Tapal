@@ -140,7 +140,8 @@ update.
 |---|---|
 | **Scroll** | The map stays anchored; the dispatch list scrolls inside its own pane. |
 | **Filter** | Every active filter appears as a removable chip above the feed, with a "Showing X of Y dispatches" count. |
-| **Map ↔ feed** | Hover or scroll a card and its pin lights up. Click a pin to filter the feed; click a taluka or district to filter by it. |
+| **Map ↔ feed** | Hover or scroll a card and its pin lights up. Click a pin to select it and zoom in; click a taluka or district to filter by it. |
+| **Labels** | Zoom out for Goa and the two districts, in for the talukas, further in for the towns and localities. |
 | **Search** | Press `/` to jump to the search box, `Esc` to leave it or clear the selection. `×` clears the search. |
 | **Density** | The *Compact cards* toggle drops the summary line and tightens the cards. |
 
@@ -152,10 +153,12 @@ Four tabs:
   top headline). Click a pin to dispatch its stories. Above the map sit **Zoom in**,
   **Zoom out**, **Reset map** and a single **Pulse** toggle, floating transparently
   over the canvas; all four run in the browser, so the map never reloads the page.
-  Labels are placed by one collision-aware engine that treats every label as a box
-  sized to its text, keeps the boxes off the pins, and nudges a blocked label aside
-  rather than dropping it — so no place is labelled twice, no two labels overlap and
-  nothing disappears.
+  The labels reveal themselves as you zoom: the state at full zoom, then the two
+  districts, then the twelve talukas, and finally the towns and localities when an
+  area is focused. A label is a box sized to its text, so the boxes never overlap and
+  never land on a pin; a crowded label is nudged aside rather than dropped, and a
+  name belongs to one level only. Selecting a story zooms to it and the detailed
+  names appear with it.
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
 - **Ask** — routed questions answered with SQL (with the generated query shown) and/or

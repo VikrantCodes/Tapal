@@ -255,6 +255,51 @@ TEMPLATE = r"""
     });
   }
 
+  // ---- level of detail ----------------------------------------
+  // The map carries every label level.  Which levels are shown depends on
+  // how far the map is zoomed: districts when the whole state is visible,
+  // the talukas as you zoom in, and towns and localities when an area is
+  // focused.  A dense area is therefore never crowded out - its names wait
+  // for the zoom.
+  function applyLevels() {
+    plots().forEach(function (plot) {
+      const meta = (plot.layout && plot.layout.meta) || {};
+      const bands = meta.lod_bands || {};
+      const full = meta.full_span;
+      const range = plot.layout.xaxis && plot.layout.xaxis.range;
+      if (!full || !range) return;
+      const span = Math.abs(range[1] - range[0]);
+      const fraction = span / full;
+      const show = {
+        state: true,
+        district: true,
+        taluka: fraction <= (bands.taluka || 0.55),
+        detail: fraction <= (bands.detail || 0.24)
+      };
+
+      // Remember what was last applied: a trace without an explicit
+      // "visible" property reads as undefined, so it cannot be used to
+      // decide whether anything needs changing.
+      const state = plot.__tapalLevels || (plot.__tapalLevels = {});
+      const indices = [];
+      const values = [];
+      const data = plot.data || [];
+      for (let i = 0; i < data.length; i++) {
+        const lod = data[i].meta && data[i].meta.lod;
+        if (!lod) continue;
+        const visible = show[lod] ? true : false;
+        if (state[i] === visible) continue;
+        state[i] = visible;
+        indices.push(i);
+        values.push(visible);
+      }
+      if (!indices.length) return;
+      try {
+        parentWin.Plotly.restyle(plot, {visible: values}, indices);
+      } catch (e) { /* ignore */ }
+    });
+  }
+
   // ---- refresh after every Streamlit rerun -------------------
   function refresh() {
     rememberHome();
@@ -265,6 +310,7 @@ TEMPLATE = r"""
     initMarquee();
     initKeyboard();
     applyCompact();
+    applyLevels();
   }
 
   // Compact cards: the toggle's state lives in Streamlit, so the class is
@@ -364,6 +410,20 @@ TEMPLATE = r"""
   parentWin.__tapalBridge = {refresh: refresh};
   refresh();
   parentWin.setInterval(refresh, 800);
+
+  // Re-evaluate the level of detail whenever the map is zoomed, so the
+  // labels follow the zoom without waiting for the poll.
+  function watchZoom() {
+    plots().forEach(function (plot) {
+      if (plot.__tapalZoomWatched) return;
+      plot.__tapalZoomWatched = true;
+      plot.on("plotly_relayout", function () {
+        applyLevels();
+        rememberHome();
+      });
+    });
+  }
+  parentWin.setInterval(watchZoom, 900);
 })();
 </script>
 """

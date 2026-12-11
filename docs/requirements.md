@@ -77,6 +77,9 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR48 Clicking a taluka or district on the map must filter the dispatch feed, and clicking a pin must select it.
 - NFR49 Labels must be placed as boxes sized to their text, so two captions never overlap and none lands on a pin.
 - NFR50 A card list must offer a compact mode for scanning more dispatches per screen.
+- NFR51 Map labels must reveal themselves by level of detail: the state at full zoom, the two districts, the twelve talukas as the map zooms in, and towns and localities when an area is focused.
+- NFR52 No label may be dropped because its area is crowded: a blocked label is nudged aside, a taluka may be labelled from an interior point, and every level is placed at the scale it is read at.
+- NFR53 A place name must be labelled in exactly one level of detail, so no name is drawn twice.
 
 
 ## Out of scope

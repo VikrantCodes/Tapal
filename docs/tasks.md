@@ -190,3 +190,13 @@
 - [x] T144 README: the Architecture block reads everywhere, the provider defaults agree, the gazetteer count is consistent
 - [x] T145 GitHub About: description, homepage and 16 topics set
 - [x] T146 The bridge moved to `tapal/bridge.py` and the icons to `tapal/icons.py`
+
+## Zoom-dependent map labels
+
+- [x] T147 Four levels of detail: state, district, taluka, detail, each placed independently
+- [x] T148 The bridge switches levels with the zoom, with no Streamlit rerun
+- [x] T149 Spacing, pin clearance and the label box scale with the band the level is read at
+- [x] T150 A taluka can be labelled from an interior point when its centroid is crowded, so all twelve appear
+- [x] T151 A name belongs to one level only, so nothing is drawn twice
+- [x] T152 Selecting a story zooms to it and the detailed names appear with it
+- [x] T153 Tests for the bands, the levels and the placement (tests/test_map_levels.py)
