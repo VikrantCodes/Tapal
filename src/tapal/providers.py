@@ -687,6 +687,43 @@ def active_provider_name() -> str:
     return (_env("MODEL_PROVIDER", config.MODEL_PROVIDER) or "ollama").lower()
 
 
+# Model chosen at runtime (for example from the dashboard's model picker).
+# It takes precedence over MODEL_NAME so the UI can switch models without
+# restarting the process or editing .env.
+_ACTIVE_MODEL: str = ""
+
+
+def set_active_model(model: str | None) -> None:
+    """Set the model to use for the current process."""
+    global _ACTIVE_MODEL
+    _ACTIVE_MODEL = (model or "").strip()
+
+
+def active_model() -> str:
+    """The model that is in effect right now.
+
+    Precedence:
+      1. a model chosen at runtime (the dashboard's model picker),
+      2. the choice the user saved in the dashboard, so the CLI and the
+         dashboard always agree,
+      3. ``MODEL_NAME`` from the environment,
+      4. the configured default.
+    """
+    from tapal import config
+
+    if _ACTIVE_MODEL:
+        return _ACTIVE_MODEL
+    try:
+        from tapal.settings import selected_model
+
+        saved = selected_model()
+        if saved:
+            return saved
+    except Exception:  # noqa: BLE001
+        pass
+    return _env("MODEL_NAME", config.MODEL_NAME)
+
+
 def get_provider(name: str | None = None, model: str | None = None) -> Provider:
     """Return the configured provider.
 
@@ -703,7 +740,7 @@ def get_provider(name: str | None = None, model: str | None = None) -> Provider:
     if cls is OpenAICompatibleProvider:
         return cls(
             base_url=_env("MODEL_BASE_URL", config.MODEL_BASE_URL),
-            model=model or _env("MODEL_NAME", config.MODEL_NAME),
+            model=model or active_model(),
             api_key=_env("MODEL_API_KEY", config.MODEL_API_KEY) or "lm-studio",
             reasoning_effort=_env(
                 "MODEL_REASONING_EFFORT", config.MODEL_REASONING_EFFORT
@@ -712,9 +749,10 @@ def get_provider(name: str | None = None, model: str | None = None) -> Provider:
     if cls is OllamaProvider:
         return cls(
             base_url=_env("OLLAMA_BASE_URL", config.OLLAMA_BASE_URL),
-            model=model or _env("OLLAMA_MODEL", config.OLLAMA_MODEL),
+            model=model or active_model(),
         )
-    return cls(base_url="", model=model or _env("MODEL_NAME", config.MODEL_NAME))
+    return cls(base_url="", model=model or active_model())
+
 
 
 

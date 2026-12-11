@@ -33,7 +33,7 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 ## Non-functional
 - NFR1 Retry with exponential backoff on 429 and 5xx.
 - NFR2 No secrets committed; `.env` is gitignored.
-- NFR3 `docker compose up` starts the dashboard.
+- NFR3 The dashboard starts with `streamlit run src/tapal/app.py` (or `make run`). No container runtime is required.
 - NFR4 Core dependencies stay light (no torch).
 - NFR5 The UI shows a disclaimer: summaries are AI generated, check the source link.
 - NFR6 The dashboard must render with no LLM and no network: demo mode disables scraping and every LLM-backed path degrades to a warning.
@@ -43,7 +43,6 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR10 The dashboard must start without a working LLM or vector index. LiteLLM and ChromaDB are imported lazily; if either is missing the UI states so and every other feature keeps working.
 - NFR11 The dependency set must be installable and mutually consistent: `pydantic<2.11` (ChromaDB 1.5 needs `pydantic.BaseSettings`), `litellm<1.64` (newer releases need pydantic 2.11+). The pins live in both `requirements.txt` and `pyproject.toml`.
 - NFR12 The vector index is a cache, not a source of truth. An index written by an incompatible Chroma version must be detected, discarded and rebuilt from SQLite automatically.
-- NFR13 No secret may reach a container image: `.dockerignore` excludes `.env`, local databases and caches.
 - NFR14 Widget-bound session state may only be mutated from a callback. A filter reset must never raise `StreamlitWidgetAlreadyInstantiatedError`.
 - NFR15 Scoring events must be idempotent. Streamlit re-renders every tab on each rerun, so "read the briefing" or "filter by category" may not award XP more than once.
 - NFR16 Every image referenced by the README must exist in the repository, and every image in the repository must be referenced. Screenshots are regenerated from the running app with `scripts/shoot_screenshots.py` so they cannot drift from the code.
@@ -51,9 +50,10 @@ A map-first local news tool for Goa. The user sees a self-drawn map of Goa, filt
 - NFR18 Structured output must never be assumed. `tapal schema-check` probes the server per model and reports whether a JSON Schema is actually honoured; a server that rejects it must degrade to a clear failure, not a silent empty answer.
 - NFR19 Benchmark ground truth must not be model-generated and must not be derived from the rules under evaluation. The benchmark dataset is curated by reading the source text and is versioned in `data/bench_gold.csv`.
 - NFR20 A benchmark run must never change the configured model. It reports a recommendation; switching is a manual decision.
-- NFR21 Inside a container, `localhost` must never be used for an inference endpoint. Host-hosted servers are addressed as `host.docker.internal` (macOS and Linux via `extra_hosts`).
 - NFR22 Production must not depend on a local machine or a localhost inference endpoint. Model serving is separate from the application and configured through the environment.
-- NFR23 Production storage must survive a redeploy: SQLite, ChromaDB and the XP database live under one persistent volume, mounted at `/app/.cache`.
+- NFR23 Production storage must survive a redeploy: SQLite, ChromaDB, the XP database and the saved UI settings live under one persistent directory, mounted at `/app/.cache`.
+- NFR24 The repository must be container-free: no Dockerfile, no compose file, no container in the deployment path. LM Studio and Ollama cannot run in a macOS container, so a container would add a layer without packaging anything useful.
+- NFR25 The active model must be selectable from the dashboard. The picker lists every model the active provider serves, switching must take effect without a restart, and the choice must persist so the dashboard and the CLI use the same model.
 
 ## Out of scope
 Google Maps or any map API, Google News, auth, full-article scraping, street-level geocoding, deployment, LoRA/Jupyter (optional Colab after the push).
@@ -72,10 +72,10 @@ Google Maps or any map API, Google News, auth, full-article scraping, street-lev
 - `tapal insights` prints hotspots, category mix and source health without calling an LLM.
 - The dashboard loads and stays usable with no LLM and no vector index, reporting what is unavailable.
 - A fresh install from `requirements.txt` yields a working LiteLLM + ChromaDB + pydantic set.
-- The Docker image builds, starts, and contains no `.env`.
 - Resetting the filters does not raise, and XP does not grow when the page is merely re-rendered.
 - `tapal providers` reports the health of every provider and the models each serves.
 - `tapal schema-check` reports, per model, whether a JSON Schema is honoured.
 - `tapal bench` produces a JSON report with valid-JSON rate, accuracy, precision, recall, locality accuracy, summary consistency, latency, tokens per second and server memory, and leaves `MODEL_NAME` unchanged.
 - The dashboard renders with `MODEL_PROVIDER=lmstudio` and with `MODEL_PROVIDER=ollama`.
-- The Docker image builds, starts, and `docker compose exec tapal python -m tapal.cli providers` reports the host's model server as reachable.
+- The repository contains no Dockerfile or compose file, and `make run` starts the dashboard natively.
+- The model picker lists the provider's models, switching one takes effect immediately, and the choice survives a restart (`tapal models --set <model>` does the same from the terminal).

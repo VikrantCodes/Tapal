@@ -1,14 +1,26 @@
-"""Tapal Streamlit app: an immersive map-first news desk for Goa.
+"""Tapal - Goa's news, dispatched on a map.
 
-English only.  The map is drawn by us with Plotly from the Goa GeoJSON (no
-map tiles, no Google services).
+The dashboard is a dark, map-first instrument panel.  One idea drives the
+whole interface: the map is the document and the stories are pinned to it.
+Everything else - filters, the model picker, the briefing - is quiet chrome
+around that.
 
-Layout:
-  * Hero strip  - live counters, headline of the moment, category mix bar.
-  * Sidebar     - filters, source health, XP / badges.
-  * Map tab     - immersive map (~60%) beside a 3D card feed (~40%).
-  * Ask tab     - SQL / RAG answers with links.
-  * Briefing    - one short hook line per story, grouped by category.
+Design language ("night deck")
+------------------------------
+* A deep navy canvas instead of the default white page.
+* Hairline borders and backdrop blur instead of boxes and shadows.
+* One cyan accent for anything interactive, one amber accent for the active
+  place.  Nothing else is coloured.
+* Type does the work: a large tight headline, small uppercase labels with
+  wide tracking, and a serif wordmark.
+* Motion is purposeful and short (160-220 ms), never decorative.
+
+Layout
+------
+    top bar    wordmark | live ticker | model picker | provider status
+    sidebar    filters only, plus a compact progress strip
+    canvas     Map / Briefing / Pulse / Ask
+               the map fills the width; the story feed sits beside it
 """
 
 from __future__ import annotations
@@ -20,7 +32,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
-from tapal import index, insights, progress, router, sqlqa
+from tapal import index, insights, progress, router, settings, sqlqa
 from tapal.config import (
     CATEGORIES,
     CATEGORY_COLOURS,
@@ -30,9 +42,10 @@ from tapal.config import (
 )
 from tapal.enrich import enrich
 from tapal.hooks import hook_line
-from tapal.llm import llm_available, ollama_reachable, provider_status
+from tapal.llm import llm_available, provider_status
 from tapal.mapview import empty_figure, goa_map_figure
 from tapal.places import load_places, place_by_name
+from tapal.providers import ProviderError, get_provider, set_active_model
 from tapal.scrapers import run_all
 from tapal.store import clean_and_store, distinct, get_articles
 
@@ -53,9 +66,9 @@ TIME_OPTIONS = [("All time", None), ("Last 24h", "24h"),
 SENTIMENT_LABEL = {-1: "Negative", 0: "Neutral", 1: "Positive"}
 
 CATEGORY_ICON = {
-    "crime": "🚨", "accident": "🚧", "govt_scheme": "🏛️", "tourism": "🏖️",
-    "civic": "🏙️", "environment": "🌿", "politics": "🗳️", "economy": "💹",
-    "weather": "🌦️", "culture_sports": "🏆", "other": "📰",
+    "crime": "◆", "accident": "▲", "govt_scheme": "▣", "tourism": "●",
+    "civic": "⬢", "environment": "❋", "politics": "◈", "economy": "◐",
+    "weather": "☁", "culture_sports": "✦", "other": "○",
 }
 
 
@@ -67,12 +80,15 @@ def _init_state() -> None:
         "category": [], "district": [], "taluka": [], "sentiment": [],
         "time_range": None, "search": "", "selected_locality": None,
         "zoom_level": "state", "selected_article_id": None,
-        "xp_state": None,
+        "time_range_label": "All time",
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
+    st.session_state.setdefault("xp_state", None)
     if st.session_state.xp_state is None:
         st.session_state.xp_state = progress.load_state()
+    st.session_state.setdefault("model_choices", None)
+    st.session_state.setdefault("provider_health", None)
 
 
 def _xp() -> dict:
@@ -82,10 +98,8 @@ def _xp() -> dict:
 def _record(event: str, value: str | None = None, once_per: str | None = None) -> list[str]:
     """Record a player event; returns newly earned badge keys.
 
-    ``once_per`` makes an event idempotent: the event is only recorded the
-    first time that key is seen.  Without it, Streamlit re-renders every tab
-    on each rerun, so "read the briefing" would award XP on every single
-    interaction.
+    ``once_per`` makes an event idempotent: Streamlit re-renders every tab on
+    each rerun, so "read the briefing" must not award XP on every pass.
     """
     if once_per is not None:
         seen = st.session_state.setdefault("recorded_events", set())
@@ -104,250 +118,277 @@ def _inject_css() -> None:
     st.markdown(
         """
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
         :root {
-          --ink: #0b1220;
-          --muted: #64748b;
-          --line: rgba(15,23,42,0.09);
-          --accent: #ef4444;
-          --ocean: #071a3d;
-          --ocean-2: #0d2f5e;
-          --glow: #38bdf8;
+          --ink:        #f1f5f9;
+          --ink-dim:    #94a3b8;
+          --ink-faint:  #64748b;
+          --canvas:     #060a12;
+          --canvas-2:   #0a1220;
+          --surface:    rgba(255,255,255,0.035);
+          --surface-2:  rgba(255,255,255,0.06);
+          --hairline:   rgba(148,163,184,0.14);
+          --hairline-2: rgba(148,163,184,0.26);
+          --accent:     #38bdf8;
+          --accent-dim: rgba(56,189,248,0.14);
+          --live:       #fbbf24;
+          --ok:         #34d399;
+          --bad:        #f87171;
+          --radius:     16px;
+          --ease:       cubic-bezier(.22,.61,.36,1);
         }
 
         html, body, [class*="css"] { font-family: 'Inter', system-ui, sans-serif; }
 
-        /* ---------- hero ---------- */
-        .tapal-hero {
-          position: relative;
-          overflow: hidden;
-          border-radius: 22px;
-          padding: 1.5rem 1.75rem 1.35rem;
+        /* ---------- canvas ---------- */
+        .stApp {
           background:
-            radial-gradient(1100px 320px at 8% -40%, rgba(56,189,248,0.30), transparent 62%),
-            radial-gradient(760px 300px at 92% 0%, rgba(239,68,68,0.26), transparent 60%),
-            linear-gradient(135deg, #071a3d 0%, #0d2f5e 48%, #123b6b 100%);
-          box-shadow: 0 22px 46px rgba(7,26,61,0.30);
-          border: 1px solid rgba(125,211,252,0.22);
+            radial-gradient(1100px 620px at 78% -12%, rgba(56,189,248,0.10), transparent 62%),
+            radial-gradient(820px 520px at 4% 8%, rgba(99,102,241,0.08), transparent 58%),
+            linear-gradient(180deg, #060a12 0%, #070d18 55%, #050810 100%);
+          color: var(--ink);
         }
-        .tapal-hero::after {
-          content: '';
-          position: absolute; inset: 0;
-          background-image:
-            radial-gradient(circle at 18% 120%, rgba(56,189,248,0.20), transparent 55%),
-            radial-gradient(circle at 82% 120%, rgba(251,191,36,0.14), transparent 55%);
-          pointer-events: none;
+        .stApp h1, .stApp h2, .stApp h3, .stApp h4 { color: var(--ink); letter-spacing: -0.02em; }
+        .stApp p, .stApp span, .stApp label, .stApp li { color: var(--ink-dim); }
+        .stApp a { color: var(--accent); text-decoration: none; }
+        .stApp a:hover { color: #7dd3fc; }
+        section[data-testid="stSidebar"] {
+          background: linear-gradient(180deg, rgba(10,18,32,0.92), rgba(6,10,18,0.92));
+          border-right: 1px solid var(--hairline);
         }
-        .tapal-hero h1 {
+        section[data-testid="stSidebar"] .stRadio label,
+        section[data-testid="stSidebar"] .stSelectbox label,
+        section[data-testid="stSidebar"] .stMultiSelect label,
+        section[data-testid="stSidebar"] .stTextInput label { color: var(--ink-faint); }
+        hr { border-color: var(--hairline); }
+
+        /* ---------- top bar ---------- */
+        .tp-top {
+          display: flex; align-items: center; gap: 1.1rem;
+          padding: .7rem 1.1rem; margin-bottom: .9rem;
+          background: linear-gradient(120deg, rgba(255,255,255,0.055), rgba(255,255,255,0.02));
+          border: 1px solid var(--hairline);
+          border-radius: var(--radius);
+          backdrop-filter: blur(16px);
+        }
+        .tp-brand {
           font-family: 'Playfair Display', Georgia, serif;
-          font-size: 2.35rem;
-          line-height: 1.08;
-          margin: 0 0 .2rem 0;
-          color: #f8fafc;
-          letter-spacing: -0.02em;
+          font-size: 1.5rem; font-weight: 700; color: var(--ink);
+          letter-spacing: -0.01em; line-height: 1;
+          display: flex; align-items: baseline; gap: .5rem;
         }
-        .tapal-hero h1 span { color: #7dd3fc; }
-        .tapal-hero p.sub {
-          margin: 0 0 1rem 0;
-          color: rgba(226,232,240,0.78);
-          font-size: .95rem;
-          max-width: 60ch;
+        .tp-brand em {
+          font-style: normal; font-family: 'Inter', sans-serif;
+          font-size: .62rem; font-weight: 700; letter-spacing: .18em;
+          text-transform: uppercase; color: var(--accent);
         }
-        .tapal-hero-stats {
-          display: flex; flex-wrap: wrap; gap: .6rem;
-          position: relative; z-index: 2;
+        .tp-rule { width: 1px; height: 26px; background: var(--hairline-2); }
+        .tp-ticker {
+          flex: 1; min-width: 0; overflow: hidden;
+          font-size: .82rem; color: var(--ink-dim);
+          white-space: nowrap; text-overflow: ellipsis;
         }
-        .tapal-stat {
-          background: rgba(248,250,252,0.10);
-          border: 1px solid rgba(125,211,252,0.28);
-          border-radius: 14px;
-          padding: .5rem .85rem;
-          min-width: 104px;
-          backdrop-filter: blur(9px);
-          transition: transform .2s cubic-bezier(.25,.8,.25,1), background .2s;
+        .tp-ticker b { color: var(--ink); font-weight: 600; }
+        .tp-ticker .tp-live {
+          display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+          background: var(--live); margin-right: .45rem; vertical-align: middle;
+          animation: tpPulse 2.4s var(--ease) infinite;
         }
-        .tapal-stat:hover {
-          transform: translateY(-3px);
-          background: rgba(248,250,252,0.17);
+        @keyframes tpPulse {
+          0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(251,191,36,0.45); }
+          50%     { opacity: .65; box-shadow: 0 0 0 5px rgba(251,191,36,0); }
         }
-        .tapal-stat .v {
-          font-size: 1.28rem; font-weight: 800; color: #f8fafc;
-          line-height: 1.15; font-variant-numeric: tabular-nums;
+        .tp-status {
+          display: inline-flex; align-items: center; gap: .42rem;
+          font-size: .7rem; font-weight: 600; letter-spacing: .06em;
+          text-transform: uppercase; color: var(--ink-faint);
+          white-space: nowrap;
         }
-        .tapal-stat .k {
-          font-size: .68rem; text-transform: uppercase; letter-spacing: .1em;
-          color: rgba(186,230,253,0.86); font-weight: 600;
+        .tp-led { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+        .tp-led.on { background: var(--ok); box-shadow: 0 0 8px rgba(52,211,153,0.7); }
+        .tp-led.warn { background: var(--live); }
+
+        /* ---------- sidebar ---------- */
+        .tp-label {
+          font-size: .62rem; font-weight: 700; letter-spacing: .16em;
+          text-transform: uppercase; color: var(--ink-faint); margin-bottom: .4rem;
+        }
+        .tp-progress {
+          background: linear-gradient(140deg, rgba(56,189,248,0.10), rgba(255,255,255,0.02));
+          border: 1px solid var(--hairline); border-radius: 14px; padding: .8rem .85rem;
+        }
+        .tp-progress .tp-lvl {
+          display: flex; justify-content: space-between; align-items: baseline;
+          font-size: .78rem; color: var(--ink);
+        }
+        .tp-progress .tp-lvl b { color: var(--accent); font-weight: 700; }
+        .tp-progress .tp-lvl span { font-size: .68rem; color: var(--ink-faint); }
+        .tp-bar { height: 4px; border-radius: 99px; background: rgba(148,163,184,0.18); overflow: hidden; margin: .55rem 0 .5rem; }
+        .tp-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--live)); transition: width .5s var(--ease); }
+        .tp-meta { display: flex; justify-content: space-between; font-size: .68rem; color: var(--ink-faint); }
+        .tp-badges { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .55rem; }
+        .tp-badge {
+          font-size: .62rem; font-weight: 600; padding: .18rem .42rem; border-radius: 7px;
+          background: rgba(255,255,255,0.04); color: var(--ink-faint);
+          border: 1px solid var(--hairline);
+        }
+        .tp-badge.on {
+          background: rgba(251,191,36,0.12); color: #fcd34d; border-color: rgba(251,191,36,0.34);
         }
 
-        /* ---------- mix bar ---------- */
-        .tapal-mix { display: flex; height: 10px; border-radius: 999px; overflow: hidden; margin-top: .9rem; position: relative; z-index: 2; }
-        .tapal-mix span { height: 100%; transition: width .5s cubic-bezier(.25,.8,.25,1); }
-        .tapal-mix-key { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .45rem; position: relative; z-index: 2; }
-        .tapal-mix-key em {
-          font-style: normal; font-size: .7rem; font-weight: 600;
-          color: rgba(226,232,240,.82); display: inline-flex; gap: .3rem; align-items: center;
-        }
-        .tapal-mix-key i { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
-
-        /* ---------- 3D cards ---------- */
-        .st-bd {
+        /* ---------- story cards ---------- */
+        .tp-card {
           position: relative;
-          background: linear-gradient(160deg, rgba(255,255,255,0.97), rgba(248,250,252,0.86));
-          border: 1px solid var(--line) !important;
-          border-radius: 18px !important;
-          padding: .95rem 1.05rem 1rem 1.05rem !important;
-          margin-bottom: .8rem !important;
-          box-shadow: 0 8px 20px rgba(11,18,32,0.07);
-          transition: transform .22s cubic-bezier(.2,.8,.25,1), box-shadow .22s, border-color .22s;
+          background: linear-gradient(150deg, rgba(255,255,255,0.055), rgba(255,255,255,0.015));
+          border: 1px solid var(--hairline);
+          border-radius: var(--radius);
+          padding: .95rem 1rem .95rem 1.05rem;
+          margin-bottom: .6rem;
+          transition: transform .2s var(--ease), border-color .2s, background .2s;
           transform-style: preserve-3d;
-          perspective: 1100px;
-          animation: tapalRise .5s cubic-bezier(.2,.8,.25,1) both;
+          perspective: 1000px;
+          animation: tpIn .45s var(--ease) both;
         }
-        .st-bd::before {
-          content: ''; position: absolute; inset: 0; border-radius: 18px;
-          background: linear-gradient(120deg, rgba(255,255,255,.55), transparent 42%);
-          pointer-events: none;
+        .tp-card::before {
+          content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 2px;
+          border-radius: 0 2px 2px 0; background: var(--accent);
+          opacity: .85;
         }
-        .st-bd:hover {
-          transform: translateY(-6px) rotateX(3.5deg) rotateY(-4.5deg) scale(1.012);
-          box-shadow: 0 22px 44px rgba(11,18,32,0.16);
-          border-color: rgba(56,189,248,0.5) !important;
+        .tp-card:hover {
+          transform: translateY(-3px);
+          border-color: var(--hairline-2);
+          background: linear-gradient(150deg, rgba(255,255,255,0.085), rgba(255,255,255,0.025));
         }
-        .st-bd:active { transform: translateY(-1px) rotateX(0) rotateY(0) scale(1); }
-        @keyframes tapalRise {
-          from { opacity: 0; transform: translateY(14px) scale(.985); }
-          to   { opacity: 1; transform: translateY(0) scale(1); }
+        .tp-card.active {
+          border-color: rgba(251,191,36,0.42);
+          background: linear-gradient(150deg, rgba(251,191,36,0.09), rgba(255,255,255,0.02));
         }
-        .tapal-card-head { display: flex; align-items: flex-start; gap: .55rem; }
-        .tapal-title {
-          font-size: 1rem; font-weight: 700; line-height: 1.32; margin: 0;
-          color: var(--ink); letter-spacing: -0.01em;
-          transition: color .18s;
+        .tp-card.active::before { background: var(--live); }
+        @keyframes tpIn {
+          from { opacity: 0; transform: translateY(10px); }
+          to   { opacity: 1; transform: translateY(0); }
         }
-        .st-bd:hover .tapal-title { color: #0369a1; }
-        .tapal-hook {
-          font-size: .89rem; color: #475569; font-style: italic;
-          margin: .5rem 0 .55rem 0; padding-left: .65rem;
-          border-left: 2px solid rgba(56,189,248,0.45);
-          transition: transform .18s ease-out, color .18s, border-color .18s;
+        .tp-card-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .45rem; }
+        .tp-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+        .tp-cat {
+          font-size: .62rem; font-weight: 700; letter-spacing: .13em;
+          text-transform: uppercase;
         }
-        .st-bd:hover .tapal-hook { transform: translateX(5px); color: #1e293b; border-color: rgba(239,68,68,0.55); }
-        .tapal-meta {
-          font-size: .76rem; color: var(--muted);
-          display: flex; gap: .5rem; align-items: center; flex-wrap: wrap;
+        .tp-when { margin-left: auto; font-size: .68rem; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+        .tp-title {
+          margin: 0 0 .4rem; font-size: 1.01rem; font-weight: 600;
+          line-height: 1.34; color: var(--ink); letter-spacing: -0.012em;
         }
-        .tapal-chip {
+        .tp-hook {
+          margin: 0 0 .55rem; font-size: .87rem; line-height: 1.5;
+          color: var(--ink-dim); font-style: italic;
+          padding-left: .6rem; border-left: 1px solid var(--hairline-2);
+        }
+        .tp-foot { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; font-size: .72rem; color: var(--ink-faint); }
+        .tp-chip {
           display: inline-flex; align-items: center; gap: .3rem;
-          padding: .15rem .55rem; border-radius: 999px;
-          font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+          padding: .16rem .5rem; border-radius: 999px;
+          background: rgba(255,255,255,0.05); border: 1px solid var(--hairline);
+          font-size: .68rem; font-weight: 500; color: var(--ink-dim);
         }
-        .tapal-tag {
-          display: inline-flex; align-items: center; gap: .3rem;
-          padding: .16rem .55rem; border-radius: 8px;
-          font-size: .7rem; font-weight: 700;
-          background: rgba(251,191,36,0.16); color: #b45309;
-          border: 1px solid rgba(251,191,36,0.45);
+        .tp-chip.live { background: rgba(251,191,36,0.12); border-color: rgba(251,191,36,0.32); color: #fcd34d; }
+
+        /* ---------- stat rail ---------- */
+        .tp-stats {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+          gap: .55rem; margin-bottom: .9rem;
         }
-        .tapal-rule { height: 3px; border-radius: 3px; margin-bottom: .55rem; }
+        .tp-stat {
+          background: var(--surface); border: 1px solid var(--hairline);
+          border-radius: 13px; padding: .62rem .8rem;
+          transition: border-color .2s, background .2s;
+        }
+        .tp-stat:hover { border-color: var(--hairline-2); background: var(--surface-2); }
+        .tp-stat .v {
+          font-size: 1.32rem; font-weight: 700; color: var(--ink); line-height: 1.1;
+          font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+        }
+        .tp-stat .k {
+          font-size: .6rem; font-weight: 700; letter-spacing: .14em;
+          text-transform: uppercase; color: var(--ink-faint); margin-top: .2rem;
+        }
+        .tp-mix { display: flex; height: 5px; border-radius: 99px; overflow: hidden; margin-bottom: .9rem; background: rgba(148,163,184,0.12); }
+        .tp-mix span { height: 100%; transition: width .6s var(--ease); }
+
+        /* ---------- panel ---------- */
+        .tp-panel {
+          background: var(--surface); border: 1px solid var(--hairline);
+          border-radius: var(--radius); padding: 1rem 1.1rem;
+        }
+        .tp-panel + .tp-panel { margin-top: .6rem; }
+        .tp-row {
+          display: flex; align-items: center; justify-content: space-between;
+          gap: .6rem; padding: .34rem 0; border-bottom: 1px solid rgba(148,163,184,0.08);
+          font-size: .8rem;
+        }
+        .tp-row:last-child { border-bottom: none; }
+        .tp-row b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+        .tp-rank {
+          width: 18px; height: 18px; border-radius: 5px; display: inline-flex;
+          align-items: center; justify-content: center; font-size: .6rem; font-weight: 800;
+          background: var(--accent-dim); color: var(--accent); flex: none;
+        }
+        .tp-empty {
+          text-align: center; padding: 2.4rem 1rem; color: var(--ink-faint);
+          border: 1px dashed var(--hairline-2); border-radius: var(--radius); font-size: .86rem;
+        }
 
         /* ---------- briefing ---------- */
-        .tapal-brief-group { margin-bottom: 1.15rem; }
-        .tapal-brief-head {
+        .tp-brief-head {
           display: flex; align-items: center; gap: .5rem;
-          font-size: .76rem; font-weight: 800; text-transform: uppercase;
-          letter-spacing: .12em; color: #0f172a;
-          padding-bottom: .4rem; margin-bottom: .55rem;
-          border-bottom: 1px solid var(--line);
+          font-size: .64rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+          color: var(--ink-faint); padding-bottom: .45rem; margin-bottom: .5rem;
+          border-bottom: 1px solid var(--hairline);
         }
-        .tapal-brief-item {
+        .tp-brief-item {
           display: block; text-decoration: none; color: inherit;
-          padding: .5rem .65rem; border-radius: 12px;
-          transition: background .16s, transform .16s, box-shadow .16s;
+          padding: .5rem .6rem; border-radius: 11px; margin-bottom: .12rem;
+          transition: background .16s, transform .16s var(--ease);
         }
-        .tapal-brief-item:hover {
-          background: rgba(56,189,248,0.07);
-          transform: translateX(4px);
-          box-shadow: inset 3px 0 0 var(--glow);
-        }
-        .tapal-brief-item b { display: block; font-size: .93rem; color: #0f172a; line-height: 1.34; }
-        .tapal-brief-item i {
-          display: block; font-style: italic; font-size: .82rem;
-          color: #64748b; margin-top: .12rem;
-        }
-        .tapal-brief-item small { color: #94a3b8; font-size: .7rem; }
+        .tp-brief-item:hover { background: rgba(56,189,248,0.06); transform: translateX(5px); }
+        .tp-brief-item b { display: block; font-size: .9rem; color: var(--ink); line-height: 1.36; font-weight: 500; }
+        .tp-brief-item i { display: block; font-style: italic; font-size: .8rem; color: var(--ink-dim); margin-top: .15rem; }
+        .tp-brief-item small { color: var(--ink-faint); font-size: .68rem; }
 
-        /* ---------- gamification ---------- */
-        .tapal-xp {
-          background: linear-gradient(135deg, #0f172a, #1e3a5f);
-          border-radius: 16px; padding: .85rem .95rem; color: #e2e8f0;
-          border: 1px solid rgba(125,211,252,0.22);
-          box-shadow: 0 10px 24px rgba(11,18,32,0.18);
-        }
-        .tapal-xp .lvl { display:flex; justify-content:space-between; align-items:baseline; }
-        .tapal-xp .lvl b { color: #7dd3fc; font-size: .95rem; }
-        .tapal-xp .lvl span { font-size: .7rem; color: rgba(226,232,240,.7); }
-        .tapal-bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; margin: .55rem 0 .5rem 0; }
-        .tapal-bar i { display:block; height:100%; border-radius:999px; background: linear-gradient(90deg,#38bdf8,#fbbf24); transition: width .6s cubic-bezier(.25,.8,.25,1); }
-        .tapal-badges { display:flex; flex-wrap:wrap; gap: .35rem; margin-top: .4rem; }
-        .tapal-badge {
-          display:inline-flex; align-items:center; gap: .25rem;
-          padding: .22rem .5rem; border-radius: 9px; font-size: .66rem; font-weight: 700;
-          background: rgba(255,255,255,.07); color: rgba(226,232,240,.55);
-          border: 1px solid rgba(255,255,255,.10);
-        }
-        .tapal-badge.on {
-          background: rgba(251,191,36,.16); color: #fde68a;
-          border-color: rgba(251,191,36,.45);
-          animation: tapalPop .55s cubic-bezier(.175,.885,.32,1.275) both;
-        }
-        @keyframes tapalPop {
-          0% { transform: scale(.5); opacity: 0; }
-          75% { transform: scale(1.14); }
-          100% { transform: scale(1); opacity: 1; }
-        }
-
-        /* ---------- panels / misc ---------- */
-        .tapal-panel {
-          border-radius: 18px; padding: 1rem 1.1rem;
-          background: rgba(255,255,255,0.72);
-          border: 1px solid var(--line);
-          box-shadow: 0 6px 18px rgba(11,18,32,0.05);
-          backdrop-filter: blur(7px);
-        }
-        .tapal-kicker {
-          font-size: .68rem; font-weight: 800; letter-spacing: .14em;
-          text-transform: uppercase; color: #0369a1; margin-bottom: .25rem;
-        }
-        .tapal-src-row {
-          display:flex; justify-content:space-between; align-items:center;
-          font-size: .76rem; padding: .3rem 0; border-bottom: 1px dashed var(--line);
-        }
-        .tapal-src-row:last-child { border-bottom: none; }
-        .tapal-hot-row {
-          display:flex; align-items:center; gap:.5rem; font-size:.78rem;
-          padding:.3rem 0; border-bottom:1px dashed var(--line);
-          transition: transform .15s;
-        }
-        .tapal-hot-row:hover { transform: translateX(4px); }
-        .tapal-rank {
-          width: 20px; height: 20px; border-radius: 6px; display:inline-flex;
-          align-items:center; justify-content:center; font-size:.66rem; font-weight:800;
-          background: rgba(56,189,248,.14); color:#0369a1;
-        }
-        .tapal-empty {
-          text-align:center; padding: 2.2rem 1rem; color:#94a3b8;
-          border:1px dashed var(--line); border-radius:16px; font-size:.9rem;
-        }
-        .stTabs [data-baseweb="tab-list"] { gap: .35rem; }
+        /* ---------- widgets ---------- */
+        .stTabs [data-baseweb="tab-list"] { gap: .1rem; border-bottom: 1px solid var(--hairline); }
         .stTabs [data-baseweb="tab"] {
-          border-radius: 999px; padding: .35rem 1rem; font-weight: 600;
+          background: transparent; color: var(--ink-faint);
+          padding: .45rem .95rem; font-weight: 600; font-size: .86rem;
+          border-radius: 9px 9px 0 0;
         }
-        .stTabs [aria-selected="true"] { background: rgba(56,189,248,.14); }
-        div[data-testid="stMetricValue"] { font-weight: 800; letter-spacing: -0.02em; }
-        .stButton button { border-radius: 10px; font-weight: 600; transition: all .16s; }
-        .stButton button:hover { transform: translateY(-1px); box-shadow: 0 6px 14px rgba(11,18,32,.12); }
-        section[data-testid="stSidebar"] { border-right: 1px solid var(--line); }
+        .stTabs [aria-selected="true"] { color: var(--ink); background: rgba(255,255,255,0.05); }
+        .stTabs [data-baseweb="tab-highlight"] { background: var(--accent); }
+        div[data-testid="stMetricValue"] { font-weight: 700; }
+        .stButton button, .stLinkButton a {
+          border-radius: 9px; font-weight: 600; font-size: .78rem;
+          border: 1px solid var(--hairline-2) !important;
+          background: rgba(255,255,255,0.045) !important; color: var(--ink) !important;
+          transition: all .16s var(--ease);
+        }
+        .stButton button:hover, .stLinkButton a:hover {
+          border-color: var(--accent) !important; color: var(--accent) !important;
+          transform: translateY(-1px);
+        }
+        .stButton button[kind="primary"], .stLinkButton a[kind="primary"] {
+          background: var(--accent-dim) !important; border-color: rgba(56,189,248,0.42) !important;
+          color: #7dd3fc !important;
+        }
+        .stTextInput input, .stSelectbox div[data-baseweb="select"] > div {
+          background: rgba(255,255,255,0.04) !important;
+          border-color: var(--hairline) !important; color: var(--ink) !important;
+        }
+        .stTextInput input:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent) !important; }
+        .stPlotlyChart { border-radius: var(--radius); overflow: hidden; }
+        div[data-testid="stExpander"] {
+          border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface);
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -364,16 +405,37 @@ def _relative_time(published: str | None) -> str:
         dt = datetime.strptime(published, "%Y-%m-%d %H:%M:%S").replace(
             tzinfo=timezone.utc)
     except Exception:
-        return published
+        return published[:16].replace("T", " ")
     delta = datetime.now(timezone.utc) - dt
     secs = int(delta.total_seconds())
     if secs < 60:
-        return "just now"
+        return "now"
     if secs < 3600:
-        return f"{secs // 60} min ago"
+        return f"{secs // 60}m"
     if secs < 86400:
-        return f"{secs // 3600} h ago"
-    return f"{secs // 86400} d ago"
+        return f"{secs // 3600}h"
+    if secs < 604800:
+        return f"{secs // 86400}d"
+    return dt.strftime("%d %b")
+
+
+def _esc(text: object) -> str:
+    return html.escape(str(text if text is not None else ""))
+
+
+def _category_colour(cat: str | None) -> str:
+    return CATEGORY_COLOURS.get(cat or "other", "#94a3b8")
+
+
+def _category_mark(cat: str | None) -> str:
+    return CATEGORY_ICON.get(cat or "other", "○")
+
+
+def _badge_toast(keys: list[str]) -> None:
+    if not keys:
+        return
+    labels = ", ".join(progress.BADGES.get(k, {}).get("label", k) for k in keys)
+    st.toast(f"Badge unlocked: {labels}", icon="🏅")
 
 
 def breadcrumb(locality: str | None, places) -> str:
@@ -387,113 +449,275 @@ def breadcrumb(locality: str | None, places) -> str:
     if place.get("taluka"):
         parts.append(place["taluka"])
     parts.append(locality)
-    return " > ".join(parts)
+    return " › ".join(parts)
 
 
-def _esc(text: object) -> str:
-    return html.escape(str(text if text is not None else ""))
+# -------------------------------------------------------------- model picker
 
 
-def _category_colour(cat: str | None) -> str:
-    return CATEGORY_COLOURS.get(cat or "other", "#94a3b8")
+def _available_models() -> tuple[list[str], str | None]:
+    """Models the active provider serves, plus a message when it cannot."""
+    try:
+        provider = get_provider()
+        health = provider.health()
+        if not health.ok:
+            return [], health.detail or health.error or "provider unreachable"
+        models = health.models or ([provider.model] if provider.model else [])
+        return models, None
+    except ProviderError as exc:
+        return [], str(exc)
 
 
-def _category_icon(cat: str | None) -> str:
-    return CATEGORY_ICON.get(cat or "other", "📰")
+def _apply_model_choice(model: str) -> None:
+    """Make the chosen model the one the app uses, and remember it."""
+    set_active_model(model)
+    settings.set_selected_model(model)
 
 
-def _badge_toast(keys: list[str]) -> None:
-    if not keys:
-        return
-    labels = ", ".join(progress.BADGES.get(k, {}).get("label", k) for k in keys)
-    st.toast(f"Badge unlocked: {labels}", icon="🏅")
+def _render_model_picker() -> str:
+    """Model picker rendered in the top bar. Returns the active model."""
+    from tapal.config import MODEL_NAME
+
+    models, problem = _available_models()
+    remembered = settings.selected_model()
+
+    if not models:
+        st.markdown(
+            f'<div class="tp-status"><span class="tp-led warn"></span>'
+            f'{_esc(MODEL_PROVIDER)} offline</div>',
+            unsafe_allow_html=True,
+        )
+        if problem:
+            st.caption(problem)
+        return remembered
+
+    # Preference order: the choice the user made, then the configured
+    # default, then whatever the provider serves first.
+    if remembered and remembered in models:
+        current = remembered
+    elif MODEL_NAME and MODEL_NAME in models:
+        current = MODEL_NAME
+    else:
+        current = models[0]
+
+    column = st.columns([1, 5, 1])
+    with column[0]:
+        chosen = st.selectbox(
+            "Model",
+            models,
+            index=models.index(current),
+            key="model_picker",
+            label_visibility="collapsed",
+        )
+    if chosen != st.session_state.get("applied_model"):
+        _apply_model_choice(chosen)
+        st.session_state["applied_model"] = chosen
+    return chosen
 
 
-# --------------------------------------------------------------------- hero
+# ------------------------------------------------------------------ top bar
 
 
-def _render_hero(snapshot: dict) -> None:
-    overview = snapshot["overview"]
-    mix = snapshot["category_mix"]
-    top = sorted(mix, key=lambda r: -r["count"])[:5]
-    stats = [
-        ("Articles", f"{overview['total']:,}"),
-        ("Localities", f"{overview['localities']:,}"),
-        ("Sources", f"{overview['sources']:,}"),
-        ("Located", f"{overview['located_pct']:.0f}%"),
-        ("Latest", (overview["latest"] or "—")[:10]),
-    ]
-    stat_html = "".join(
-        f'<div class="tapal-stat"><div class="v">{_esc(v)}</div>'
-        f'<div class="k">{_esc(k)}</div></div>'
-        for k, v in stats
-    )
-    bar_html = "".join(
-        f'<span style="width:{r["pct"]}%;background:{_category_colour(r["category"])}"></span>'
-        for r in mix
-    )
-    key_html = "".join(
-        f'<em><i style="background:{_category_colour(r["category"])}"></i>'
-        f'{_esc(r["category"].replace("_", " "))} · {r["count"]}</em>'
-        for r in top
+def _render_topbar(headline: str, model: str) -> None:
+    health = None
+    for entry in provider_status()["health"]:
+        if entry.provider == MODEL_PROVIDER:
+            health = entry
+            break
+    state = "on" if health and health.ok else ("warn" if health else "")
+    label = MODEL_PROVIDER
+    if health and not health.ok:
+        label = f"{MODEL_PROVIDER} offline"
+
+    ticker = ""
+    if headline:
+        ticker = (
+            '<span class="tp-live"></span><b>Now</b> &nbsp;'
+            + _esc(headline)
+        )
+
+    left, middle, right = st.columns([1, 5, 1])
+    with left:
+        st.markdown(
+            f"""
+            <div class="tp-top" style="border-bottom-left-radius:0;border-top-right-radius:0;
+                                        border-right:0;height:100%;align-items:center;">
+              <div class="tp-brand">Tapal <em>Goa</em></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with middle:
+        st.markdown(
+            f"""
+            <div class="tp-top" style="border-bottom-left-radius:0;border-top-right-radius:0;
+                                        border-left:0;border-right:0;height:100%;align-items:center;">
+              <div class="tp-ticker">{ticker}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with right:
+        st.markdown(
+            f"""
+            <div class="tp-top" style="border-bottom-right-radius:0;border-top-left-radius:0;
+                                        border-left:0;height:100%;align-items:center;
+                                        justify-content:flex-end;">
+              <div class="tp-status">
+                <span class="tp-led {state}"></span>{_esc(label)}
+                {_esc(model)}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+
+# ------------------------------------------------------------------ sidebar
+
+
+def _render_progress_strip() -> None:
+    summary = progress.progress_summary(_xp())
+    badges = "".join(
+        f'<span class="tp-badge {"on" if b["earned"] else ""}" '
+        f'title="{_esc(b["hint"])}">{_esc(b["label"])}</span>'
+        for b in summary["badges"]
     )
     st.markdown(
         f"""
-        <div class="tapal-hero">
-          <h1>Tapal <span>•</span> Goa, dispatched on a map</h1>
-          <p class="sub">Every story pinned to the place it happened — browse the pulse of
-          Goa by category, area and time. Scroll the feed, watch the map light up.</p>
-          <div class="tapal-hero-stats">{stat_html}</div>
-          <div class="tapal-mix">{bar_html}</div>
-          <div class="tapal-mix-key">{key_html}</div>
+        <div class="tp-progress">
+          <div class="tp-lvl"><b>L{summary['level']} {_esc(summary['level_name'])}</b>
+          <span>{summary['xp']} XP</span></div>
+          <div class="tp-bar"><i style="width:{summary['level_pct']}%"></i></div>
+          <div class="tp-meta"><span>🔥 {summary['streak']}d</span>
+          <span>📍 {summary['localities']}</span>
+          <span>📰 {summary['articles_opened']}</span></div>
+          <div class="tp-badges">{badges}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 
-# --------------------------------------------------------------- feed cards
+def _reset_filters() -> None:
+    """Clear every filter and the map selection.
+
+    Runs as a button callback, so it executes before the filter widgets are
+    instantiated and widget-bound keys may safely be reassigned.
+    """
+    for key in ("category", "district", "taluka", "sentiment"):
+        st.session_state[key] = []
+    st.session_state.search = ""
+    st.session_state.time_range_label = TIME_OPTIONS[0][0]
+    st.session_state.time_range = None
+    st.session_state.selected_locality = None
+    st.session_state.selected_article_id = None
+    st.session_state.zoom_level = "state"
 
 
-def _feed_card(a) -> None:
+def _render_sidebar(places) -> None:
+    with st.sidebar:
+        _render_progress_strip()
+        st.markdown('<div class="tp-label" style="margin-top:1rem">Filters</div>',
+                    unsafe_allow_html=True)
+
+        cats = distinct(column="category")
+        dists = distinct(column="district")
+        talukas = sorted({p["taluka"] for p in places if p.get("taluka")})
+
+        st.multiselect(
+            "Category", options=[c for c in CATEGORIES if c in cats], key="category",
+            format_func=lambda c: f"{CATEGORY_ICON.get(c, '○')}  {c.replace('_', ' ').title()}",
+        )
+        if st.session_state.category:
+            _record(
+                "category", st.session_state.category[0],
+                once_per=f"category:{st.session_state.category[0]}",
+            )
+        st.multiselect("District", options=dists, key="district")
+        st.multiselect("Taluka", options=talukas, key="taluka")
+        st.multiselect(
+            "Sentiment", options=SENTIMENTS, key="sentiment",
+            format_func=lambda s: SENTIMENT_LABEL[s],
+        )
+        st.selectbox(
+            "Time range", options=[o[0] for o in TIME_OPTIONS],
+            key="time_range_label",
+        )
+        st.session_state.time_range = dict(TIME_OPTIONS)[st.session_state.time_range_label]
+        st.text_input("Search", key="search", placeholder="Search headlines…")
+
+        c1, c2 = st.columns(2)
+        with c1:
+            st.button("Reset", width="stretch", on_click=_reset_filters)
+        with c2:
+            if st.button(
+                "Scrape", width="stretch", type="primary", disabled=DEMO_MODE,
+            ):
+                _run_scrape()
+        st.caption(DISCLAIMER)
+
+
+# -------------------------------------------------------------- stat rail
+
+
+def _render_stat_rail(snapshot: dict) -> None:
+    overview = snapshot["overview"]
+    mix = snapshot["category_mix"]
+    stats = [
+        ("Stories", f"{overview['total']:,}"),
+        ("Places", f"{overview['localities']:,}"),
+        ("Sources", f"{overview['sources']:,}"),
+        ("Pinned", f"{overview['located_pct']:.0f}%"),
+        ("Latest", (overview["latest"] or "—")[:10]),
+    ]
+    cards = "".join(
+        f'<div class="tp-stat"><div class="v">{_esc(v)}</div>'
+        f'<div class="k">{_esc(k)}</div></div>'
+        for k, v in stats
+    )
+    bar = "".join(
+        f'<span style="width:{r["pct"]}%;background:{_category_colour(r["category"])}"></span>'
+        for r in mix
+    )
+    st.markdown(
+        f'<div class="tp-stats">{cards}</div><div class="tp-mix">{bar}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+# --------------------------------------------------------------- story card
+
+
+def _story_card(a) -> None:
     cat = a.get("category") or "other"
     colour = _category_colour(cat)
     loc = a.get("locality") or "Goa-wide"
     title = _esc(a["title"])
-    if len(title) > 118:
-        title = title[:115] + "…"
+    if len(title) > 124:
+        title = title[:121] + "…"
     hook = _esc(hook_line(a))
     source = _esc(a.get("source") or "")
     when = _esc(_relative_time(a.get("published")))
-    selected = st.session_state.get("selected_article_id") == a.get("id")
-    tag = (
-        '<div class="tapal-tag">📍 Active on map</div>' if selected else ""
-    )
-    with st.container(border=True):
-        st.markdown(
-            f'<div class="tapal-rule" style="background:linear-gradient(90deg,{colour},{colour}00)"></div>',
-            unsafe_allow_html=True,
-        )
+    active = st.session_state.get("selected_article_id") == a.get("id")
+    cls = "tp-card active" if active else "tp-card"
+
+    with st.container():
         st.markdown(
             f"""
-            <div class="tapal-card-head">
-              <span style="font-size:1.05rem;line-height:1.3">{_category_icon(cat)}</span>
-              <div>
-                <p class="tapal-title">{title}</p>
+            <div class="{cls}">
+              <div class="tp-card-head">
+                <span class="tp-dot" style="background:{colour}"></span>
+                <span class="tp-cat" style="color:{colour}">{_category_mark(cat)} {_esc(cat.replace("_", " "))}</span>
+                <span class="tp-when">{when}</span>
               </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        if hook:
-            st.markdown(f'<p class="tapal-hook">{hook}</p>', unsafe_allow_html=True)
-        st.markdown(
-            f"""
-            <div class="tapal-meta">
-              <span class="tapal-chip" style="background:{colour}22;color:{colour}">
-                {_esc(cat.replace("_", " "))}</span>
-              <span>{source}</span><span>·</span><span>{when}</span><span>·</span>
-              <span>📍 {_esc(loc)}</span>{tag}
+              <p class="tp-title">{title}</p>
+              {f'<p class="tp-hook">{hook}</p>' if hook else ''}
+              <div class="tp-foot">
+                <span class="tp-chip">{source}</span>
+                <span class="tp-chip">📍 {_esc(loc)}</span>
+                {'<span class="tp-chip live">● On the map</span>' if active else ''}
+              </div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -501,24 +725,21 @@ def _feed_card(a) -> None:
         c1, c2 = st.columns([1, 1])
         with c1:
             if st.button(
-                "Show on map", key=f"map_{a['id']}",
-                type="primary" if selected else "secondary",
-                width="stretch",
+                "Show on map", key=f"map_{a['id']}", width="stretch",
+                type="primary" if active else "secondary",
             ):
                 _select_article(a["id"], loc)
         with c2:
-            if st.button(
-                "Read story", key=f"read_{a['id']}", width="stretch",
-            ):
+            if st.button("Read story", key=f"read_{a['id']}", width="stretch"):
                 _record("article")
                 st.session_state.selected_article_id = a["id"]
                 st.markdown(
-                    f'<div class="tapal-panel" style="margin-top:.4rem">'
-                    f'<div class="tapal-kicker">Headline</div>'
-                    f'<b>{_esc(a["title"])}</b>'
-                    f'<div style="margin-top:.5rem">'
+                    f'<div class="tp-panel" style="margin-top:.4rem">'
+                    f'<div class="tp-label">Headline</div>'
+                    f'<b style="color:var(--ink);line-height:1.45">{_esc(a["title"])}</b>'
+                    f'<div style="margin-top:.55rem">'
                     f'<a href="{_esc(a.get("link") or "#")}" target="_blank" '
-                    f'style="font-weight:700;color:#0369a1">Open at source →</a>'
+                    f'style="font-weight:600">Open at source →</a>'
                     f'</div></div>',
                     unsafe_allow_html=True,
                 )
@@ -534,7 +755,7 @@ def _select_article(article_id, locality: str | None) -> None:
     st.rerun()
 
 
-# ---------------------------------------------------------------- map figure
+# --------------------------------------------------------------- map figure
 
 
 def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level):
@@ -566,8 +787,7 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level):
         for l in pin_locs
     }
     # Only localities we can actually place on the map get a pin.  A stored
-    # locality that is missing from places.json (or has no coordinates) must
-    # never crash the map builder.
+    # locality that is missing from places.json must never crash the map.
     place_lat: dict[str, float] = {}
     place_lon: dict[str, float] = {}
     for name in pin_locs:
@@ -595,9 +815,9 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level):
             lat, lon = float(place["lat"]), float(place["lon"])
             span = 0.06 if zoom_level == "village" else 0.18
             cos = math.cos(math.radians(lat))
-            x, y = lon * cos, lat
+            x = lon * cos
             fig.update_xaxes(range=[x - span, x + span])
-            fig.update_yaxes(range=[y - span, y + span], scaleanchor="x")
+            fig.update_yaxes(range=[lat - span, lat + span], scaleanchor="x")
         else:
             rows = df[df["taluka"] == selected_locality]
             if not rows.empty:
@@ -612,131 +832,30 @@ def _map_figure(df, places, highlighted_taluka, selected_locality, zoom_level):
     return fig, pin_locs, stats
 
 
-# ------------------------------------------------------------------ sidebar
-
-
-def _reset_filters() -> None:
-    """Clear every filter and the map selection.
-
-    Runs as a button callback, so it executes before the filter widgets are
-    instantiated and widget-bound keys may safely be reassigned.
-    """
-    for key in ("category", "district", "taluka", "sentiment"):
-        st.session_state[key] = []
-    st.session_state.search = ""
-    st.session_state.time_range_label = TIME_OPTIONS[0][0]
-    st.session_state.time_range = None
-    st.session_state.selected_locality = None
-    st.session_state.selected_article_id = None
-    st.session_state.zoom_level = "state"
-
-
-def _render_xp_panel() -> None:
-    summary = progress.progress_summary(_xp())
-    badges = "".join(
-        f'<span class="tapal-badge {"on" if b["earned"] else ""}" title="{_esc(b["hint"])}">'
-        f'{_esc(b["label"])}</span>'
-        for b in summary["badges"]
-    )
-    st.markdown(
-        f"""
-        <div class="tapal-xp">
-          <div class="lvl"><b>Level {summary['level']} · {_esc(summary['level_name'])}</b>
-          <span>{summary['xp']} XP</span></div>
-          <div class="tapal-bar"><i style="width:{summary['level_pct']}%"></i></div>
-          <div style="display:flex;justify-content:space-between;font-size:.7rem;
-                      color:rgba(226,232,240,.65)">
-            <span>🔥 {summary['streak']}-day streak</span>
-            <span>📍 {summary['localities']} places · 📰 {summary['articles_opened']}</span>
-          </div>
-          <div class="tapal-badges">{badges}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def _render_sidebar(places) -> None:
-    with st.sidebar:
-        st.markdown(
-            '<div class="tapal-kicker">Control desk</div>'
-            '<div style="font-size:1.15rem;font-weight:800;letter-spacing:-.02em;'
-            'margin-bottom:.6rem">Filters & progress</div>',
-            unsafe_allow_html=True,
-        )
-        _render_xp_panel()
-        st.divider()
-
-        cats = distinct(column="category")
-        dists = distinct(column="district")
-        talukas = sorted({p["taluka"] for p in places if p.get("taluka")})
-
-        st.multiselect(
-            "Category", options=[c for c in CATEGORIES if c in cats], key="category",
-            format_func=lambda c: f"{CATEGORY_ICON.get(c, '📰')} {c.replace('_', ' ').title()}",
-        )
-        if st.session_state.category:
-            _record(
-                "category", st.session_state.category[0],
-                once_per=f"category:{st.session_state.category[0]}",
-            )
-        st.multiselect("District", options=dists, key="district")
-        st.multiselect("Taluka", options=talukas, key="taluka")
-        st.multiselect(
-            "Sentiment", options=SENTIMENTS, key="sentiment",
-            format_func=lambda s: SENTIMENT_LABEL[s],
-        )
-        st.selectbox(
-            "Time range", options=[o[0] for o in TIME_OPTIONS],
-            index=[o[1] for o in TIME_OPTIONS].index(st.session_state.time_range)
-            if st.session_state.time_range in [o[1] for o in TIME_OPTIONS] else 0,
-            key="time_range_label",
-        )
-        st.session_state.time_range = dict(TIME_OPTIONS)[st.session_state.time_range_label]
-        st.text_input("Search", key="search", placeholder="Search headlines…")
-
-        c1, c2 = st.columns(2)
-        with c1:
-            # Reset must run as a callback: widget-bound session state cannot
-            # be reassigned after the widget has been instantiated in the same
-            # script run, and a callback runs before that happens.
-            st.button("Reset", width="stretch", on_click=_reset_filters)
-        with c2:
-            if st.button(
-                "Scrape latest", type="primary", width="stretch",
-                disabled=DEMO_MODE,
-            ):
-                _run_scrape()
-        if DEMO_MODE:
-            st.caption("Scraping is disabled in demo mode.")
-        st.caption(DISCLAIMER)
-
-
-# -------------------------------------------------------------- side panels
+# ---------------------------------------------------------------- side panels
 
 
 def _render_insights(snapshot: dict) -> None:
     col1, col2 = st.columns(2)
     with col1:
         rows = "".join(
-            f'<div class="tapal-src-row"><span>{_esc(r["taluka"])}</span>'
-            f'<span style="font-weight:700;color:{_category_colour(r["category"])}">'
-            f'{r["count"]}</span></div>'
+            f'<div class="tp-row"><span>{_esc(r["taluka"])}</span>'
+            f'<b style="color:{_category_colour(r["category"])}">{r["count"]}</b></div>'
             for r in snapshot["hotspots"]
-        ) or '<div class="tapal-empty">No taluka data yet</div>'
+        ) or '<div class="tp-empty">No taluka data yet</div>'
         st.markdown(
-            '<div class="tapal-panel"><div class="tapal-kicker">Hotspots</div>'
+            '<div class="tp-panel"><div class="tp-label">Hotspots</div>'
             f'{rows}</div>',
             unsafe_allow_html=True,
         )
     with col2:
         rows = "".join(
-            f'<div class="tapal-src-row"><span>{_esc(r["source"])}</span>'
-            f'<span style="font-weight:700">{r["count"]}</span></div>'
+            f'<div class="tp-row"><span>{_esc(r["source"])}</span>'
+            f'<b>{r["count"]}</b></div>'
             for r in snapshot["sources"]
-        ) or '<div class="tapal-empty">No sources yet</div>'
+        ) or '<div class="tp-empty">No sources yet</div>'
         st.markdown(
-            '<div class="tapal-panel"><div class="tapal-kicker">Source health</div>'
+            '<div class="tp-panel"><div class="tp-label">Source health</div>'
             f'{rows}</div>',
             unsafe_allow_html=True,
         )
@@ -749,21 +868,21 @@ def _render_briefing() -> None:
     payload = briefing_payload()
     if not payload["groups"]:
         st.markdown(
-            '<div class="tapal-empty">No articles yet — run <b>tapal scrape</b> '
+            '<div class="tp-empty">No articles yet — run <b>tapal scrape</b> '
             'or use <b>tapal demo</b>.</div>',
             unsafe_allow_html=True,
         )
         return
     _record("briefing", once_per="briefing")
     st.markdown(
-        f'<div class="tapal-kicker">{payload["total"]} stories · '
+        f'<div class="tp-label">{payload["total"]} stories · '
         f'{len(payload["groups"])} categories</div>',
         unsafe_allow_html=True,
     )
     for group in payload["groups"]:
         colour = _category_colour(group["category"])
         items = "".join(
-            f'<a class="tapal-brief-item" href="{_esc(item["link"])}" target="_blank">'
+            f'<a class="tp-brief-item" href="{_esc(item["link"])}" target="_blank">'
             f'<b>{_esc(item["title"])}</b>'
             + (f'<i>{_esc(item["hook"])}</i>' if item["hook"] else "")
             + f'<small>{_esc(item["source"])} · {_esc(item["when"])} · '
@@ -771,11 +890,11 @@ def _render_briefing() -> None:
             for item in group["items"]
         )
         st.markdown(
-            f'<div class="tapal-brief-group">'
-            f'<div class="tapal-brief-head">'
-            f'<span style="color:{colour}">{_category_icon(group["category"])}</span>'
+            f'<div class="tp-panel" style="margin-bottom:.55rem">'
+            f'<div class="tp-brief-head">'
+            f'<span style="color:{colour}">{_category_mark(group["category"])}</span>'
             f'<span>{_esc(group["category"].replace("_", " "))}</span>'
-            f'<span style="color:#94a3b8;font-weight:600">({group["count"]})</span>'
+            f'<span style="margin-left:auto">{group["count"]}</span>'
             f'</div>{items}</div>',
             unsafe_allow_html=True,
         )
@@ -818,9 +937,23 @@ def main() -> None:
     places = load_places()
     snapshot = insights.dashboard_snapshot()
 
-    _render_hero(snapshot)
-    st.write("")
+    # The model the user picked is applied before anything calls the LLM.
+    remembered = settings.selected_model()
+    if remembered and remembered != st.session_state.get("applied_model"):
+        set_active_model(remembered)
+        st.session_state["applied_model"] = remembered
+    headline = ""
+    if not snapshot["overview"]["total"]:
+        headline = "No stories yet — press Scrape to pull the latest from Goa."
+    else:
+        recent = get_articles(order_by="published DESC")
+        if not recent.empty:
+            headline = str(recent.iloc[0]["title"])
 
+    _render_topbar(headline, st.session_state.get("applied_model") or remembered)
+    _render_model_picker()
+
+    _render_stat_rail(snapshot)
     _render_sidebar(places)
 
     category = st.session_state.category or None
@@ -840,19 +973,13 @@ def main() -> None:
         st.session_state.selected_locality, st.session_state.zoom_level,
     )
 
-    tab_map, tab_ask, tab_brief, tab_pulse = st.tabs(
-        ["🗺️ Map", "💬 Ask", "📰 Briefing", "📈 Pulse"]
+    tab_map, tab_brief, tab_pulse, tab_ask = st.tabs(
+        ["Map", "Briefing", "Pulse", "Ask"]
     )
 
     with tab_map:
         map_col, panel_col = st.columns([3, 2], vertical_alignment="top")
         with map_col:
-            st.markdown(
-                '<div class="tapal-kicker">Live map</div>'
-                '<div style="font-size:1.05rem;font-weight:700;margin-bottom:.35rem">'
-                'Tap a pin to dispatch its stories</div>',
-                unsafe_allow_html=True,
-            )
             event = st.plotly_chart(
                 fig, on_select="rerun", key="goamap", selection_mode="points",
                 width="stretch",
@@ -873,26 +1000,21 @@ def main() -> None:
             selected = st.session_state.selected_locality
             if selected:
                 place = place_by_name(selected, places)
-                breadcrumb = "Goa"
-                if place:
-                    bits = [b for b in ("Goa", place.get("taluka"), place.get("district")) if b]
-                    breadcrumb = " › ".join(dict.fromkeys(bits))
                 st.markdown(
-                    f'<div class="tapal-kicker">Dispatch</div>'
-                    f'<div style="font-size:1.3rem;font-weight:800;letter-spacing:-.02em">'
-                    f'📍 {_esc(selected)}</div>'
-                    f'<div style="font-size:.76rem;color:#64748b;margin-bottom:.5rem">'
-                    f'{_esc(breadcrumb)}</div>',
+                    f'<div class="tp-label">Dispatch</div>'
+                    f'<div style="font-size:1.22rem;font-weight:700;letter-spacing:-.02em;'
+                    f'color:var(--ink);margin-bottom:.15rem">📍 {_esc(selected)}</div>'
+                    f'<div style="font-size:.72rem;color:var(--ink-faint);margin-bottom:.7rem">'
+                    f'{_esc(breadcrumb(selected, places))}</div>',
                     unsafe_allow_html=True,
                 )
                 sub = df[df["locality"] == selected]
                 st.markdown(
-                    f'<div class="tapal-meta" style="margin-bottom:.55rem">'
-                    f'<b>{len(sub)}</b> stories pinned here</div>',
+                    f'<div class="tp-label">{len(sub)} stories pinned here</div>',
                     unsafe_allow_html=True,
                 )
                 for _, article in sub.iterrows():
-                    _feed_card(article)
+                    _story_card(article)
                 if st.button("Clear selection", key="clear_sel", width="stretch"):
                     st.session_state.selected_locality = None
                     st.session_state.selected_article_id = None
@@ -900,48 +1022,74 @@ def main() -> None:
                     st.rerun()
             else:
                 st.markdown(
-                    '<div class="tapal-kicker">Latest dispatches</div>'
-                    '<div style="font-size:1.05rem;font-weight:700;margin-bottom:.5rem">'
-                    'Recent stories</div>',
+                    '<div class="tp-label">Latest dispatches</div>',
                     unsafe_allow_html=True,
                 )
                 recent = df[df["locality"] != "Goa-wide"].head(12)
                 if recent.empty:
                     st.markdown(
-                        '<div class="tapal-empty">No articles yet — run '
+                        '<div class="tp-empty">No articles yet — run '
                         '<b>tapal scrape</b> or <b>tapal demo</b>.</div>',
                         unsafe_allow_html=True,
                     )
                 for _, article in recent.iterrows():
-                    _feed_card(article)
+                    _story_card(article)
 
         goa_wide = df[df["locality"] == "Goa-wide"]
         if not goa_wide.empty:
-            st.divider()
             st.markdown(
-                '<div class="tapal-kicker">Statewide</div>'
-                '<div style="font-size:1rem;font-weight:700;margin-bottom:.4rem">'
-                '🌍 Goa-wide articles</div>',
+                '<div class="tp-panel" style="margin-top:.8rem">'
+                '<div class="tp-label">Statewide</div>'
+                '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));'
+                'gap:.35rem">'
+                + "".join(
+                    f'<a class="tp-brief-item" href="{_esc(article["link"])}" target="_blank">'
+                    f'<b>{_esc(article["title"])}</b>'
+                    f'<small>{_esc(article.get("source") or "")} · '
+                    f'{_esc(article.get("published") or "")}</small></a>'
+                    for _, article in goa_wide.head(9).iterrows()
+                )
+                + '</div></div>',
                 unsafe_allow_html=True,
             )
-            cols = st.columns(3)
-            for idx, (_, article) in enumerate(goa_wide.head(9).iterrows()):
-                with cols[idx % 3]:
-                    st.markdown(
-                        f'<div class="tapal-brief-item">'
-                        f'<b>{_esc(article["title"])}</b>'
-                        f'<small>{_esc(article.get("source") or "")} · '
-                        f'{_esc(article.get("published") or "")}</small></div>',
-                        unsafe_allow_html=True,
-                    )
 
-    with tab_ask:
+    with tab_brief:
+        _render_briefing()
+
+    with tab_pulse:
+        _render_insights(snapshot)
+        timeline = snapshot["timeline"]
+        peak = max((t["count"] for t in timeline), default=0) or 1
+        bars = "".join(
+            f'<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:.35rem">'
+            f'<div style="width:100%;height:{max(6, int(t["count"] / peak * 74))}px;'
+            f'border-radius:5px 5px 2px 2px;'
+            f'background:linear-gradient(180deg,#38bdf8,#1e293b)"></div>'
+            f'<span style="font-size:.6rem;color:#64748b">{t["day"][5:]}</span></div>'
+            for t in timeline
+        )
         st.markdown(
-            '<div class="tapal-kicker">Ask</div>'
-            '<div style="font-size:1.15rem;font-weight:800;margin-bottom:.35rem">'
-            'Query the news desk</div>',
+            '<div class="tp-panel" style="margin-top:.6rem">'
+            '<div class="tp-label">7-day activity</div>'
+            f'<div style="display:flex;gap:.45rem;align-items:flex-end;height:96px;'
+            f'margin-top:.6rem">{bars}</div></div>',
             unsafe_allow_html=True,
         )
+        sentiment = snapshot["sentiment"]
+        total_sent = sum(sentiment.values()) or 1
+        sent_rows = "".join(
+            f'<div class="tp-row"><span>{name.title()}</span>'
+            f'<b>{value} <small style="color:#64748b">'
+            f'({value / total_sent * 100:.0f}%)</small></b></div>'
+            for name, value in sentiment.items()
+        )
+        st.markdown(
+            '<div class="tp-panel"><div class="tp-label">Sentiment mix</div>'
+            f'{sent_rows}</div>',
+            unsafe_allow_html=True,
+        )
+
+    with tab_ask:
         if not llm_available():
             st.warning(
                 "LiteLLM is not installed or failed to import — AI summaries, "
@@ -967,9 +1115,9 @@ def main() -> None:
         if question:
             route = router.route(question)
             st.markdown(
-                f'<div class="tapal-meta" style="margin-bottom:.5rem">'
-                f'<span class="tapal-chip" style="background:rgba(56,189,248,.16);'
-                f'color:#0369a1">route: {_esc(route)}</span></div>',
+                f'<div class="tp-panel" style="padding:.55rem .8rem;margin-bottom:.7rem">'
+                f'<span class="tp-label" style="margin:0">Route</span> '
+                f'<b style="color:var(--accent);font-size:.78rem">{_esc(route)}</b></div>',
                 unsafe_allow_html=True,
             )
             if route in ("sql", "both"):
@@ -1003,9 +1151,9 @@ def main() -> None:
                                 meta = res["metadata"]
                                 with st.container(border=True):
                                     st.markdown(
-                                        f'<div class="tapal-card-head"><span>📰</span><div>'
-                                        f'<p class="tapal-title">{_esc(meta.get("title") or "")}</p>'
-                                        f'</div></div>',
+                                        f'<div class="tp-card-head"><span>◆</span><div>'
+                                        f'<p class="tp-title">'
+                                        f'{_esc(meta.get("title") or "")}</p></div></div>',
                                         unsafe_allow_html=True,
                                     )
                                     st.caption(
@@ -1023,53 +1171,6 @@ def main() -> None:
                             st.write("No matching articles.")
                     except Exception as exc:  # noqa: BLE001
                         st.error(f"RAG path failed: {exc}")
-
-    with tab_brief:
-        st.markdown(
-            '<div class="tapal-kicker">Briefing</div>'
-            '<div style="font-size:1.15rem;font-weight:800;margin-bottom:.5rem">'
-            'Today in one line each</div>',
-            unsafe_allow_html=True,
-        )
-        _render_briefing()
-
-    with tab_pulse:
-        st.markdown(
-            '<div class="tapal-kicker">Pulse</div>'
-            '<div style="font-size:1.15rem;font-weight:800;margin-bottom:.6rem">'
-            'How Goa’s news is moving</div>',
-            unsafe_allow_html=True,
-        )
-        _render_insights(snapshot)
-        timeline = snapshot["timeline"]
-        peak = max((t["count"] for t in timeline), default=0) or 1
-        bars = "".join(
-            f'<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:.3rem">'
-            f'<div style="width:100%;height:{max(6, int(t["count"] / peak * 74))}px;'
-            f'border-radius:6px 6px 2px 2px;'
-            f'background:linear-gradient(180deg,#38bdf8,#1e3a5f)"></div>'
-            f'<span style="font-size:.62rem;color:#94a3b8">{t["day"][5:]}</span></div>'
-            for t in timeline
-        )
-        st.markdown(
-            '<div class="tapal-panel"><div class="tapal-kicker">7-day activity</div>'
-            f'<div style="display:flex;gap:.4rem;align-items:flex-end;height:96px;'
-            f'margin-top:.5rem">{bars}</div></div>',
-            unsafe_allow_html=True,
-        )
-        sentiment = snapshot["sentiment"]
-        total_sent = sum(sentiment.values()) or 1
-        sent_rows = "".join(
-            f'<div class="tapal-src-row"><span>{name.title()}</span>'
-            f'<span style="font-weight:700">{value} '
-            f'<small style="color:#94a3b8">({value / total_sent * 100:.0f}%)</small></span></div>'
-            for name, value in sentiment.items()
-        )
-        st.markdown(
-            '<div class="tapal-panel"><div class="tapal-kicker">Sentiment mix</div>'
-            f'{sent_rows}</div>',
-            unsafe_allow_html=True,
-        )
 
 
 if __name__ == "__main__":

@@ -12,14 +12,23 @@ from tapal.places import load_places
 
 
 def test_relative_time():
+    """The compact form used in the new UI: now, 5m, 3h, 2d."""
     from datetime import datetime, timezone, timedelta
     now = datetime.now(timezone.utc)
-    assert _relative_time((now - timedelta(seconds=30)).strftime("%Y-%m-%d %H:%M:%S")) == "just now"
-    assert _relative_time((now - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")) == "5 min ago"
-    assert _relative_time((now - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S")) == "3 h ago"
-    assert _relative_time((now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")) == "2 d ago"
+    assert _relative_time((now - timedelta(seconds=30)).strftime("%Y-%m-%d %H:%M:%S")) == "now"
+    assert _relative_time((now - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")) == "5m"
+    assert _relative_time((now - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S")) == "3h"
+    assert _relative_time((now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")) == "2d"
     assert _relative_time(None) == ""
     assert _relative_time("not a date") == "not a date"
+
+
+def test_relative_time_falls_back_to_a_date_for_older_stories():
+    from datetime import datetime, timezone, timedelta
+    old = datetime.now(timezone.utc) - timedelta(days=40)
+    stamp = old.strftime("%Y-%m-%d %H:%M:%S")
+    value = _relative_time(stamp)
+    assert value == old.strftime("%d %b")
 
 
 def test_breadcrumb_goa_wide():
@@ -30,7 +39,6 @@ def test_breadcrumb_goa_wide():
 
 def test_breadcrumb_village():
     places = load_places()
-    by_name = {p["name"]: p for p in places}
     # Find a village with a taluka.
     target = None
     for p in places:
@@ -39,7 +47,7 @@ def test_breadcrumb_village():
             break
     assert target is not None
     crumb = breadcrumb(target["name"], places)
-    assert crumb.startswith("Goa > ")
+    assert crumb.startswith("Goa › ")
     assert target["taluka"] in crumb
     assert target["name"] in crumb
 

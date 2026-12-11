@@ -81,15 +81,15 @@ def main() -> int:
             shot(page, out, "map_demo.png")
 
         # 3. The briefing tab.
-        if open_tab(page, "📰 Briefing"):
+        if open_tab(page, "Briefing"):
             shot(page, out, "ui_briefing.png")
 
         # 4. The pulse tab.
-        if open_tab(page, "📈 Pulse"):
+        if open_tab(page, "Pulse"):
             shot(page, out, "ui_pulse.png")
 
         # 5. Back to the map with a locality selected.
-        if open_tab(page, "🗺️ Map"):
+        if open_tab(page, "Map"):
             try:
                 page.get_by_role("button", name="Show on map").first.click()
                 settle(page, 5.0)

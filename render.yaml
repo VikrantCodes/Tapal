@@ -1,5 +1,7 @@
 # Render blueprint for the Tapal dashboard.
 #
+# Render's NATIVE PYTHON buildpack - no container image, no Dockerfile.
+#
 # Production rules that this file encodes:
 #   * model serving is SEPARATE from the application.  The web service never
 #     points at localhost for inference - LM Studio and Ollama are desktop
@@ -10,15 +12,22 @@
 #     redeploy.  Without a disk, every deploy would lose the article store
 #     and the vector index.
 #
-# Deploy with:  cp render.yaml <repo> and connect the repo in Render, or
-# use "New > Blueprint" in the Render dashboard.
+# Deploy with: connect the repository in Render and use "New > Blueprint",
+# or set the same values by hand in the Render dashboard.
 
 services:
   - type: web
     name: tapal
-    runtime: docker
-    dockerfilePath: ./Dockerfile
+    runtime: python
     plan: starter
+    pythonVersion: "3.11"
+    buildCommand: pip install -r requirements.txt && pip install -e .
+    startCommand: >
+      streamlit run src/tapal/app.py
+      --server.address=0.0.0.0
+      --server.port=$PORT
+      --server.headless=true
+      --browser.gatherUsageStats=false
     healthCheckPath: /_stcore/health
     # Persistent storage for SQLite, ChromaDB and the XP database.
     disk:
@@ -27,7 +36,7 @@ services:
       sizeGB: 1
     envVars:
       # --- inference: point this at a hosted endpoint --------------------
-      # Never http://localhost - inside the container that is the container.
+      # Never http://localhost - on the Render host that is the host itself.
       # For a local LM Studio use the native macOS setup instead.
       - key: MODEL_PROVIDER
         value: lmstudio
@@ -37,6 +46,8 @@ services:
         sync: false
       - key: MODEL_API_KEY
         sync: false
+      - key: MODEL_REASONING_EFFORT
+        value: none
       # --- storage ---------------------------------------------------------
       - key: DB_PATH
         value: /app/.cache/tapal.db

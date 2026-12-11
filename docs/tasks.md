@@ -111,3 +111,19 @@
 - [x] T80 Report the trade-offs in the benchmark verdict instead of a single pass/fail
 - [x] T81 Make the Ollama base URL precedence explicit and testable (`config._resolve_ollama_base_url`)
 - [x] T82 Record the measured Gemma vs LFM results in the README and the design doc
+
+## Docker removed, model picker, UI rebuilt
+
+- [x] T83 Audit Docker: it packaged the app while its most important dependency (LM Studio / Ollama) stayed outside and could never be containerised on macOS. More moving parts, no benefit
+- [x] T84 Delete `Dockerfile`, `docker-compose.yml` and `.dockerignore`; drop the `docker-up` Make target
+- [x] T85 Replace the Render blueprint with Render's native Python buildpack (`runtime: python`, buildCommand, startCommand, persistent disk) and add `runtime.txt`
+- [x] T86 Rewrite `docs/deployment.md` for a native-only deployment with the removal rationale
+- [x] T87 Runtime model override in `providers.py` (`set_active_model` / `active_model`) so the model can change without a restart
+- [x] T88 New `settings.py`: persist the user's choices in `.cache/settings.json`
+- [x] T89 Model picker in the top bar: lists every model the active provider serves, switches on the spot, persists the choice
+- [x] T90 `tapal models` command: list the provider's models and save the active one from the terminal
+- [x] T91 The saved choice takes precedence over `MODEL_NAME`, so the dashboard and the CLI always use the same model
+- [x] T92 Rebuild the UI from scratch as a dark, map-first instrument panel: design tokens, top bar with live ticker and status light, slim filter sidebar, compact progress strip, minimal story cards, hairline panels
+- [x] T93 Compact the story cards: category dot, tight headline, one hook line, source and place chips, active story marker
+- [x] T94 Compact relative times (`now`, `5m`, `3h`, `2d`) and the `›` breadcrumb separator; tests updated to the new contract
+- [x] T95 Tests: Docker files removed, native deployment asserted, model override / persistence / CLI covered (193 pass)

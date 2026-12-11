@@ -1,7 +1,7 @@
 PYTHON ?= python3
 PIP    ?= $(PYTHON) -m pip
 
-.PHONY: install test lint run demo scrape enrich ask brief insights progress reset docker-up doctor
+.PHONY: install test lint run demo scrape enrich ask brief insights progress reset doctor models deploy
 
 install:
 	$(PIP) install -e ".[dev]"
@@ -34,11 +34,11 @@ insights:
 progress:
 	$(PYTHON) -m tapal.cli progress
 
-reset:
-	$(PYTHON) -m tapal.cli reset --yes
+models:
+	$(PYTHON) -m tapal.cli providers
 
 doctor:
 	$(PYTHON) -m tapal.cli doctor
 
-docker-up:
-	docker compose up
+reset:
+	$(PYTHON) -m tapal.cli reset --yes

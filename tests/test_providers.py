@@ -350,12 +350,19 @@ def test_compare_reports_an_improvement_without_switching_anything():
 # ------------------------------------------------------------ deployment
 
 
-def test_docker_compose_never_defaults_to_localhost_inference():
-    """Inside a container localhost is the container, not the macOS host."""
-    compose = (ROOT / "docker-compose.yml").read_text()
-    assert "host.docker.internal" in compose
-    assert "MODEL_BASE_URL" in compose
-    assert "extra_hosts" in compose
+def test_no_container_files_remain():
+    """The project is native-only: no container image, no compose file."""
+    for name in ("Dockerfile", "docker-compose.yml", ".dockerignore"):
+        assert not (ROOT / name).exists(), f"{name} should have been removed"
+
+
+def test_render_blueprint_uses_the_native_python_buildpack():
+    render = (ROOT / "render.yaml").read_text()
+    assert "runtime: python" in render
+    assert "dockerfilePath" not in render
+    assert "pip install -r requirements.txt" in render
+    assert "streamlit run src/tapal/app.py" in render
+    assert "--server.address=0.0.0.0" in render
 
 
 def test_render_blueprint_uses_a_persistent_disk():
@@ -364,6 +371,7 @@ def test_render_blueprint_uses_a_persistent_disk():
     assert "mountPath: /app/.cache" in render
     assert "DB_PATH" in render
     assert "CHROMA_DIR" in render
+    assert "TAPAL_PROGRESS_DB" in render
     # The inference endpoint must be supplied, never hard-coded to localhost.
     # The word may appear in the explanatory comments, but never as a value.
     for line in render.splitlines():
@@ -373,14 +381,88 @@ def test_render_blueprint_uses_a_persistent_disk():
         assert "localhost" not in stripped.lower(), stripped
 
 
-def test_dockerfile_uses_a_non_root_user_and_healthcheck():
-    dockerfile = (ROOT / "Dockerfile").read_text()
-    assert "USER tapal" in dockerfile
-    assert "HEALTHCHECK" in dockerfile
+def test_python_version_is_pinned_for_render():
+    assert (ROOT / "runtime.txt").read_text().strip() == "3.11"
 
 
-def test_dockerfile_persists_paths_inside_the_volume():
-    dockerfile = (ROOT / "Dockerfile").read_text()
-    assert "DB_PATH=/app/.cache/tapal.db" in dockerfile
-    assert "CHROMA_DIR=/app/.cache/chroma" in dockerfile
-    assert "TAPAL_PROGRESS_DB=/app/.cache/progress.db" in dockerfile
+def test_makefile_has_no_docker_target():
+    makefile = (ROOT / "Makefile").read_text()
+    assert "docker" not in makefile.lower()
+
+
+# ------------------------------------------------------- model selection
+
+
+def test_active_model_can_be_overridden_at_runtime():
+    """The model picker must be able to switch the model without a restart."""
+    from tapal import providers
+
+    providers.set_active_model("some/model")
+    try:
+        assert providers.active_model() == "some/model"
+        assert providers.get_provider("lmstudio").model == "some/model"
+    finally:
+        providers.set_active_model(None)
+
+
+def test_saved_model_choice_is_used_when_no_runtime_override(monkeypatch, tmp_path):
+    """The dashboard's choice must also apply to the CLI."""
+    from tapal import providers, settings
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "tapal.db"))
+    monkeypatch.setenv("MODEL_NAME", "configured-model")
+    providers.set_active_model(None)
+    settings.set_selected_model("saved-model")
+    assert providers.active_model() == "saved-model"
+    providers.set_active_model(None)
+
+
+def test_settings_roundtrip(tmp_path, monkeypatch):
+    from tapal import settings
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "tapal.db"))
+    assert settings.selected_model() == ""
+    assert settings.set_selected_model("a/model") is True
+    assert settings.selected_model() == "a/model"
+    # Other settings survive a single-key update.
+    settings.set_setting("provider", "lmstudio")
+    assert settings.selected_model() == "a/model"
+    assert settings.get_setting("provider") == "lmstudio"
+
+
+def test_settings_survive_a_missing_file(tmp_path, monkeypatch):
+    from tapal import settings
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "tapal.db"))
+    # Nothing has been written yet: the defaults must still come back.
+    assert settings.load_settings() == settings.DEFAULT_SETTINGS
+
+
+def test_models_command_lists_and_sets(monkeypatch):
+    """tapal models must list the provider's models and save a choice."""
+    from typer.testing import CliRunner
+
+    from tapal import providers, settings
+    from tapal.cli import app
+
+    class FakeProvider:
+        name = "lmstudio"
+        model = "model-a"
+
+        def health(self):
+            return providers.Health(
+                self.name, "http://fake", True, "reachable", ["model-a", "model-b"]
+            )
+
+    monkeypatch.setattr(providers, "get_provider", lambda *a, **k: FakeProvider())
+    monkeypatch.setenv("DB_PATH", "/tmp/tapal-final/demo.db")
+
+    result = CliRunner().invoke(app, ["models"])
+    assert result.exit_code == 0, result.output
+    assert "model-a" in result.output
+    assert "model-b" in result.output
+
+    result = CliRunner().invoke(app, ["models", "--set", "model-b"])
+    assert result.exit_code == 0, result.output
+    assert settings.selected_model() == "model-b"
+    settings.set_selected_model("")

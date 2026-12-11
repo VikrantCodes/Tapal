@@ -4,7 +4,7 @@ A map-first local news tool for Goa. See a self-drawn Goa map (Plotly, no map ti
 
 ## Screenshots
 
-![The map tab: an immersive drawn map of Goa with glowing pins, the story feed and the XP panel](docs/ui_state.png)
+![The map tab: the dark map-first canvas, with the top bar, the model picker and the story feed](docs/ui_state.png)
 
 ![All categories: coloured pins on the real Goa boundary](docs/map_all.png)
 
@@ -107,19 +107,39 @@ streamlit run src/tapal/app.py
 make run
 ```
 
-Open http://localhost:8501. Four tabs:
+Open http://localhost:8501.
+
+The interface is a dark, map-first instrument panel. A slim top bar carries the
+wordmark, a live headline ticker, the **model picker** and a provider status light; the
+sidebar holds only the filters and a compact progress strip; the canvas is the map
+with the story feed beside it.
+
+Four tabs:
 
 - **Map** — an immersive drawn map of Goa: graded ocean, luminous coastline, glowing
   pins. Click a pin to dispatch its stories; the map zooms in and the pin starts a
   pulse animation. The feed on the right shows one short hook line per story.
-- **Ask** — routed questions answered with SQL (with the generated query shown) and/or
-  semantic search over the article index.
 - **Briefing** — every story in one line each, grouped by category.
 - **Pulse** — hotspots, category mix, source health, seven-day activity and sentiment.
+- **Ask** — routed questions answered with SQL (with the generated query shown) and/or
+  semantic search over the article index.
 
-The sidebar holds the filters (category, district, taluka, sentiment, time range, search),
-the XP panel and the badge shelf. XP, level, daily streak and badges persist across
-restarts; `tapal progress` prints them from the terminal.
+XP, level, daily streak and badges persist across restarts; `tapal progress` prints
+them from the terminal.
+
+### Choosing the model
+
+The **model picker** in the top bar lists every model the active provider serves and
+switches the app to it on the spot. The choice is saved, so the dashboard and the CLI
+always use the same model:
+
+```bash
+tapal models                      # list the provider's models and the active one
+tapal models --set google/gemma-4-e2b   # save a choice from the terminal
+```
+
+The selection is stored in `.cache/settings.json` and takes precedence over
+`MODEL_NAME`, which remains the fallback for a fresh machine.
 
 ### Demo mode (no LLM, no scraping)
 
@@ -127,32 +147,25 @@ restarts; `tapal progress` prints them from the terminal.
 tapal demo            # loads data/sample_articles.csv into .cache/demo.db and starts the dashboard
 ```
 
-### With Docker (optional)
+### Deployment
 
-Docker is **not** required — the app is pure Python and the native virtualenv setup above
-is the recommended path. The container image contains exactly one service (the
-dashboard); SQLite, ChromaDB and the XP database are files in a volume, and the model
-server stays on the host because neither LM Studio nor Ollama can run in a macOS
-container.
+Tapal is a **native Python application**: no container image, no `docker compose`
+file, no container anywhere in the deployment path. Docker was audited and removed —
+LM Studio and Ollama are desktop and native applications that cannot run in a macOS
+container, so a container would have packaged the app while its most important
+dependency stayed outside.
 
 ```bash
-# LM Studio or Ollama runs on the HOST, so the container must use
-# host.docker.internal - localhost inside a container is the container.
-export MODEL_PROVIDER=lmstudio
-export MODEL_NAME=google/gemma-4-e2b
-export MODEL_BASE_URL=http://host.docker.internal:1234/v1
+# local
+make run
 
-make docker-up
-# or
-docker compose up
+# production: Render's native Python buildpack, with a persistent disk
+cp render.yaml <your-repo>   # then New > Blueprint in the Render dashboard
 ```
 
-The dashboard is on http://localhost:8501. The named volume `tapal-cache` keeps the
-SQLite database, the Chroma index and the XP database across restarts.
-
-See **[docs/deployment.md](docs/deployment.md)** for the full Docker rationale, the
-native macOS walkthrough, and the Render production deployment (persistent disk plus
-a separately hosted inference endpoint).
+See **[docs/deployment.md](docs/deployment.md)** for the full rationale, the native
+macOS walkthrough, and the production rules (persistent storage, a separately hosted
+inference endpoint, never `localhost`).
 
 ### CLI
 
@@ -174,6 +187,8 @@ tapal progress       # XP, level, daily streak and badges
 tapal search "<text>" --debug   # raw distances, threshold, embedder, metric
 tapal check-models    # verify the provider, the model id and a JSON call per role
 tapal providers       # health of every provider and the models each one serves
+tapal models          # list the provider's models and the active one
+tapal models --set google/gemma-4-e2b   # save the active model
 tapal schema-check    # probe whether each model really honours a JSON Schema
 tapal bench --model lmstudio:google/gemma-4-e2b --model ollama:lfm3:1.7b
 tapal demo            # demo mode with synthetic data
@@ -322,7 +337,10 @@ Boundary files (`data/goa_state.geojson`, `data/goa_districts.geojson`, `data/go
 ## Stack
 
 Python 3.11/3.12, requests, BeautifulSoup4, feedparser, pandas, SQLite, Pydantic, LiteLLM,
-OpenAI SDK, ChromaDB, Plotly, Streamlit, Typer, python-dotenv, pytest, Docker (optional).
+OpenAI SDK, ChromaDB, Plotly, Streamlit, Typer, python-dotenv, pytest.
+
+No container runtime is used or needed: the dashboard, the database, the vector index
+and the CLI all run natively.
 
 ### Dependency pins and why they exist
 

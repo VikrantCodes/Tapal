@@ -1,12 +1,12 @@
 # Tapal (टपाल): Design
 
 ## Stack
-Python 3.11, requests, BeautifulSoup4, feedparser, pandas, SQLite, Pydantic, LiteLLM, LangChain + ChromaDB (default embedder), Plotly, Streamlit, Typer, python-dotenv, pytest, Docker.
+Python 3.11, requests, BeautifulSoup4, feedparser, pandas, SQLite, Pydantic, LiteLLM, OpenAI SDK, ChromaDB (default embedder), Plotly, Streamlit, Typer, python-dotenv, pytest.
 
 ## Layout
 tapal/
   pyproject.toml (entry point: tapal = tapal.cli:app)  requirements.txt
-  .env.example  .gitignore  Dockerfile  docker-compose.yml  Makefile  README.md
+  .env.example  .gitignore  Makefile  README.md  runtime.txt  render.yaml
   docs/ (requirements.md, design.md, tasks.md)
   data/ places.json  goa_state.geojson  goa_districts.geojson  goa_talukas.geojson  goa_villages.geojson
   scripts/ get_goa_geo.py  get_villages.py  build_places.py
@@ -170,17 +170,21 @@ Results are written to `.cache/benchmarks/benchmark-<timestamp>.json`. The bench
 reports a recommendation and never changes `MODEL_NAME`.
 
 ## Deployment
-Two supported modes, both documented in `docs/deployment.md`:
-native macOS (virtualenv, local Streamlit, local SQLite and ChromaDB, LM Studio on the
-host) and an optional Docker deployment (containerised app, named volume for SQLite and
-ChromaDB, model server still on the host reached through `host.docker.internal`).
+One supported mode, documented in `docs/deployment.md`: native macOS (virtualenv,
+local Streamlit, local SQLite and ChromaDB, LM Studio or Ollama on the host).
 
-Nothing in the project requires containerisation: the app is pure Python, SQLite is a
-file, ChromaDB is a library, and neither LM Studio nor Ollama can run in a macOS
-container. Production (Render, `render.yaml`) separates model serving from the
-application: the inference endpoint comes from the environment and must be reachable
-from the internet, and a persistent disk mounted at `/app/.cache` keeps SQLite,
-ChromaDB and the XP database across redeploys.
+There is no container in the project. It was audited and removed: the app is pure
+Python, SQLite is a file, ChromaDB is a library, and neither LM Studio nor Ollama can
+run in a macOS container - so a container would have packaged the app while its most
+important dependency stayed outside, reached over `host.docker.internal`. That is
+more moving parts, not fewer.
+
+Production (Render, `render.yaml`) uses Render's native Python buildpack:
+`buildCommand` installs the pinned dependencies, `startCommand` launches Streamlit
+bound to `0.0.0.0`, and a persistent disk mounted at `/app/.cache` keeps SQLite,
+ChromaDB, the XP database and the saved settings across redeploys. Model serving stays
+separate: the inference endpoint comes from the environment and must be reachable from
+the internet, never from `localhost`.
 
 ## Flow
 scrapers -> pandas clean -> SQLite -> locate (keyword, then LLM) -> LLM enrich (JSON) -> Chroma index
@@ -202,5 +206,6 @@ System: "You label Goa news headlines. Return only a JSON list, one object per i
 - Always show source names and links. Say that summaries are AI generated.
 - Scrape politely: robots.txt, delays, no full-text storage.
 
-## Docker
-Single image, Streamlit on 8501, volume ./.cache for the database and Chroma.
+## Deployment
+Native only. No Dockerfile, no compose file, no container in the path. See
+docs/deployment.md for the rationale and the production rules.

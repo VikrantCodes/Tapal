@@ -486,6 +486,49 @@ def db_path_default() -> str:
 
 
 @app.command()
+def models(
+    set_model: str = typer.Option(
+        "", "--set", help="Save this model as the active one for the app and the CLI."
+    ),
+    provider: str = typer.Option("", "--provider", help="Provider to list (default: the configured one)."),
+):
+    """List the models the active provider serves, and choose one.
+
+    The choice is saved, so the dashboard's model picker and the CLI always
+    use the same model.
+    """
+    from tapal import providers, settings
+
+    try:
+        active = providers.get_provider(provider or None)
+    except Exception as exc:  # noqa: BLE001
+        typer.echo(f"FAIL: {exc}")
+        raise typer.Exit(1)
+
+    health = active.health()
+    typer.echo(health.summary())
+    if not health.ok:
+        raise typer.Exit(1)
+
+    available = health.models or ([active.model] if active.model else [])
+    current = providers.active_model()
+    typer.echo("")
+    typer.echo(f"available models ({len(available)}):")
+    for name in available:
+        marker = "*" if name == current else " "
+        typer.echo(f"  {marker} {name}")
+    typer.echo(f"active: {current}")
+
+    if set_model:
+        if set_model not in available:
+            typer.echo(f"FAIL: '{set_model}' is not served by {health.provider}")
+            raise typer.Exit(1)
+        providers.set_active_model(set_model)
+        settings.set_selected_model(set_model)
+        typer.echo(f"active model set to {set_model} (saved for the app and the CLI)")
+
+
+@app.command()
 def providers(
     as_json: bool = typer.Option(False, "--json", help="Emit provider health as JSON."),
 ):
