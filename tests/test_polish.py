@@ -94,7 +94,9 @@ def test_the_counters_describe_the_same_frame():
     # The chips are rendered from the filtered frame.
     assert "filtered: <b>" in source
     assert "geocoded" in source
-    assert "_render_filter_chips(len(df), total_local, df, snapshot)" in source
+    assert "_render_filter_chips(shown, total_local, df, snapshot)" in source
+    # A selected place narrows the list, so the count has to follow.
+    assert "shown = int((df[\"locality\"] == selected).sum())" in source
 
 
 def test_the_legend_is_not_in_the_map_pane():

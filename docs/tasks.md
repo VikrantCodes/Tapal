@@ -333,3 +333,16 @@
   dashboard taller than the screen
 - [x] T215 The map controls have accessible names, the main landmark is named and
   the decorative bridge is not a focus stop
+
+## Component-wise crawl
+
+- [x] T216 A byline inside the snippet stayed in every hook line: "Men's U-23
+  Cricket NT Reporter Panaji Goa fell 11 runs". The byline is now removed, so
+  the hook reads as a sentence
+- [x] T217 Five sidebar dropdowns all had the accessible name "Open". They
+  are named after the field they belong to
+- [x] T218 The feed said "1 stories pinned here". Counts are pluralised
+- [x] T219 The count still said "57 of 57 dispatches" when one place was
+  selected and the list showed a single story. It now follows the selection
+- [x] T220 A stale server was serving an old build, which made the app look
+  broken during the crawl

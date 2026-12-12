@@ -116,6 +116,12 @@ def _theme() -> Theme:
     return get_theme(True)
 
 
+def _plural(count: int, singular: str, plural: str | None = None) -> str:
+    """A count with the right word: 1 story, 2 stories."""
+    word = singular if count == 1 else (plural or singular + "s")
+    return f"{count:,} {word}"
+
+
 def _esc(text: object) -> str:
     return html.escape(str(text if text is not None else ""))
 
@@ -1312,10 +1318,10 @@ def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
         updated = str(filtered["published"].max())[:16].replace("T", " ")
     facts = (
         f'<div class="tp-count" style="margin-top:-.25rem">'
-        f"Corpus: <b>{overview['total']:,}</b> stories "
+        f"Corpus: <b>{_plural(overview['total'], 'story', 'stories')}</b> "
         f"(<b>{overview['local']:,}</b> local) · "
-        f"filtered: <b>{sources:,}</b> sources · "
-        f"<b>{places:,}</b> places · "
+        f"filtered: <b>{_plural(sources, 'source')}</b> · "
+        f"<b>{_plural(places, 'place')}</b> · "
         f"<b>{coverage}%</b> geocoded"
         + (f" · updated {updated}" if updated else "")
         + "</div>"
@@ -1871,7 +1877,12 @@ def main() -> None:
             # stays exactly where it is.
             with st.container(key="tp_feed_pane"):
                 selected = st.session_state.selected_locality
-                _render_filter_chips(len(df), total_local, df, snapshot)
+                # When a place is selected the list shows only that place,
+                # so the count has to say so as well.
+                shown = len(df)
+                if selected:
+                    shown = int((df["locality"] == selected).sum())
+                _render_filter_chips(shown, total_local, df, snapshot)
                 if selected:
                     place = place_by_name(selected, places)
                     st.markdown(
@@ -1886,7 +1897,8 @@ def main() -> None:
                     )
                     sub = df[df["locality"] == selected]
                     st.markdown(
-                        f'<div class="tp-label">{len(sub)} stories pinned here</div>',
+                        f'<div class="tp-label">'
+                        f'{_plural(len(sub), "story", "stories")} pinned here</div>',
                         unsafe_allow_html=True,
                     )
                     for _, article in sub.iterrows():

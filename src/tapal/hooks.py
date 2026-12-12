@@ -131,6 +131,50 @@ def safe_summary(summary: str | None, source: str | None) -> str:
     return _collapse(summary)
 
 
+_BYLINE = re.compile(
+    r"\s*\b(?:NT\s+Reporter|PTI|ANI|IANS|AP|Reuters|AFP|Bloomberg)\b\s+"
+    r"([A-Z][A-Za-z]+)"
+)
+
+_PLACE_NAMES: list[str] | None = None
+
+
+def _known_places() -> set[str]:
+    """The place names, lowercased, for spotting a byline."""
+    global _PLACE_NAMES
+    if _PLACE_NAMES is None:
+        try:
+            from tapal.places import load_places
+
+            _PLACE_NAMES = {p["name"].lower() for p in load_places()}
+        except Exception:  # noqa: BLE001
+            _PLACE_NAMES = set()
+    return set(_PLACE_NAMES)
+
+
+def _strip_byline(text: str) -> str:
+    """Remove a newsroom byline that sits inside the snippet.
+
+    Some sources put the byline in the middle of the text - "Men's U-23
+    Cricket NT Reporter Panaji Goa fell 11 runs" - so stripping only a
+    leading dateline leaves the byline in the middle of every hook.
+    """
+    if not text:
+        return text
+    places = _known_places()
+    if not places:
+        return text
+
+    def _replace(match: re.Match) -> str:
+        place = match.group(1)
+        if place.lower() in places:
+            return " "
+        return match.group(0)
+
+    cleaned = _BYLINE.sub(_replace, text)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
 def hook_line(
     article: dict,
     max_chars: int = HOOK_MAX_CHARS,
@@ -145,7 +189,7 @@ def hook_line(
     if summary:
         return _cap(_strip_fillers(summary), max_chars, max_words)
 
-    snippet = _collapse(article.get("snippet") or "")
+    snippet = _collapse(_strip_byline(article.get("snippet") or ""))
     if snippet:
         sentence = _first_sentence(snippet)
         sentence = _BOILERPLATE.sub("", sentence)

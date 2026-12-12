@@ -463,6 +463,23 @@ TEMPLATE = r"""
     feed.style.height = height + "px";
   }
 
+  // ---- name the dropdowns --------------------------------------
+  // Every selectbox and multiselect gets a dropdown button labelled
+  // "Open", so five of them read identically.  They are named after the
+  // field they belong to.
+  function labelDropdowns() {
+    parentDoc.querySelectorAll(
+      '[data-testid="stSelectbox"], [data-testid="stMultiSelect"]'
+    ).forEach(function (host) {
+      const input = host.querySelector("input[aria-label]");
+      const name = input ? input.getAttribute("aria-label") : "";
+      const button = host.querySelector('button[aria-label="Open"]');
+      if (button && name) {
+        button.setAttribute("aria-label", "Open " + name);
+      }
+    });
+  }
+
   // ---- name the landmarks --------------------------------------
   function nameLandmarks() {
     const main = parentDoc.querySelector('main[data-testid="stMain"]');
@@ -511,6 +528,7 @@ TEMPLATE = r"""
     fitMap();
     fitPanes();
     nameLandmarks();
+    labelDropdowns();
     syncPulse();
     keepFeedScroll();
   }
