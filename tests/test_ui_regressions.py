@@ -166,6 +166,14 @@ def test_light_category_colours_are_readable_on_a_light_surface():
         assert ratio(colour, "#F7F7F7") >= 4.5, f"{name} {colour} is too light"
 
 
+def test_no_two_categories_share_a_colour_in_either_theme():
+    """Weather and environment once shared #0f766e in the light palette."""
+    from tapal.config import CATEGORY_COLOURS, CATEGORY_COLOURS_LIGHT
+
+    assert len(set(CATEGORY_COLOURS.values())) == len(CATEGORY_COLOURS)
+    assert len(set(CATEGORY_COLOURS_LIGHT.values())) == len(CATEGORY_COLOURS_LIGHT)
+
+
 def test_the_theme_preference_defaults_to_system():
     assert 'st.session_state.setdefault("theme_preference", "System")' in APP
 

@@ -30,19 +30,19 @@ def test_template_top_n_by_group():
 
 def test_template_count_by_category():
     sql, params = template_sql("how many accident news")
-    assert sql == "SELECT COUNT(*) AS n FROM articles WHERE category = ?"
+    assert sql == "SELECT COUNT(*) AS n FROM articles WHERE category = ? AND COALESCE(is_local, 1) = 1"
     assert params == ("accident",)
 
 
 def test_template_sentiment_by_category():
     sql, params = template_sql("sentiment for tourism")
-    assert sql == "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? GROUP BY sentiment"
+    assert sql == "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? AND COALESCE(is_local, 1) = 1 GROUP BY sentiment"
     assert params == ("tourism",)
 
 
 def test_template_latest_locality():
     sql, params = template_sql("latest 5 articles for panaji")
-    assert sql == "SELECT title, source, published FROM articles WHERE locality = ? ORDER BY published DESC LIMIT ?"
+    assert sql == "SELECT title, source, published FROM articles WHERE locality = ? AND COALESCE(is_local, 1) = 1 ORDER BY published DESC LIMIT ?"
     assert params == ("Panaji", 5)
 
 
@@ -86,7 +86,7 @@ def test_locality_latest_param_order_and_limit(tmp_path):
     ], db_path=str(db))
     sql, params = template_sql("latest articles for panaji")
     assert sql == ("SELECT title, source, published FROM articles WHERE locality = ? "
-                   "ORDER BY published DESC LIMIT ?")
+                   "AND COALESCE(is_local, 1) = 1 ORDER BY published DESC LIMIT ?")
     # param order: locality first, limit second; LIMIT binds as a parameter
     assert params == ("Panaji", DEFAULT_LIMIT)
     columns, rows = run_sql(sql, params, db_path=str(db))
@@ -98,7 +98,7 @@ def test_locality_latest_param_order_and_limit(tmp_path):
 def test_taluka_filter():
     sql, params = template_sql("crime news in Bardez")
     assert sql == ("SELECT title, source, published FROM articles WHERE category = ? AND taluka = ? "
-                   "ORDER BY published DESC LIMIT ?")
+                   "AND COALESCE(is_local, 1) = 1 ORDER BY published DESC LIMIT ?")
     assert params == ("crime", "Bardez", DEFAULT_LIMIT)
 
 

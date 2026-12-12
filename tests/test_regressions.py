@@ -199,7 +199,7 @@ def test_unusable_vector_index_is_rebuilt(tmp_path, monkeypatch):
     clean_and_store(
         [
             {
-                "title": "Rebuildable story", "snippet": "A story.",
+                "title": "Rebuildable story", "snippet": "A story from Panaji, Goa.",
                 "link": "https://x/1", "source": "Test", "category": "civic",
                 "locality": "Panaji", "taluka": "Tiswadi", "district": "North Goa",
                 "sentiment": 0, "published": "2026-12-11 10:00:00",

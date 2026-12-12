@@ -45,12 +45,21 @@ def backfill(
     all_rows: bool = typer.Option(False, "--all", help="Recompute location/category for all rows, not only missing ones."),
 ):
     """Backfill locations and categories for stored articles using keyword rules."""
-    from tapal.store import backfill_locations, repair_summaries
+    from tapal.store import (
+        backfill_locations,
+        repair_mojibake,
+        repair_snippets,
+        repair_summaries,
+    )
+
     n = backfill_locations(all_rows=all_rows)
     repaired = repair_summaries()
+    mojibake = repair_mojibake()
+    snippets = repair_snippets()
     typer.echo(f"backfilled location/category for {n} articles")
     typer.echo(f"repaired {repaired} leaked/oversized summaries")
-
+    typer.echo(f"repaired mojibake in {mojibake} articles")
+    typer.echo(f"trimmed mid-word snippets in {snippets} articles")
 
 @app.command()
 def search(

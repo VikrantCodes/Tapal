@@ -76,6 +76,7 @@ def hotspots(limit: int = 5, db_path: str | None = None) -> list[dict]:
             """
             SELECT taluka, COUNT(*) AS n FROM articles
             WHERE taluka IS NOT NULL AND taluka != ''
+              AND COALESCE(is_local, 1) = 1
             GROUP BY taluka ORDER BY n DESC, taluka ASC LIMIT ?
             """,
             (max(1, limit),),
@@ -85,6 +86,7 @@ def hotspots(limit: int = 5, db_path: str | None = None) -> list[dict]:
                 """
                 SELECT category, COUNT(*) AS c FROM articles
                 WHERE taluka = ? AND category IS NOT NULL
+                  AND COALESCE(is_local, 1) = 1
                 GROUP BY category ORDER BY c DESC LIMIT 1
                 """,
                 (r["taluka"],),
@@ -137,6 +139,7 @@ def timeline(days: int = 7, db_path: str | None = None) -> list[dict]:
             SELECT substr(published, 1, 10) AS day, COUNT(*) AS n
             FROM articles
             WHERE published IS NOT NULL AND published >= ?
+              AND COALESCE(is_local, 1) = 1
             GROUP BY day ORDER BY day ASC
             """,
             (since,),

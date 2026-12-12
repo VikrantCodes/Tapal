@@ -16,7 +16,8 @@ from typing import Any
 from tapal.config import db_path as config_db_path
 
 COLUMNS = ("id", "title", "source", "published", "snippet", "link", "category", "locality",
-           "taluka", "district", "lat", "lon", "sentiment", "summary", "fetched_at")
+           "taluka", "district", "lat", "lon", "sentiment", "summary", "fetched_at",
+           "is_local")
 SCHEMA_SNIPPET = ", ".join(COLUMNS)
 
 BANNED = re.compile(r"\b(insert|update|delete|drop|alter|create|replace|attach|pragma|exec|xp_|--|/\*)\b", re.I)
@@ -31,6 +32,11 @@ TIME_WINDOW_SQL = {
     "this month": "date(published) >= date('now', 'start of month')",
 }
 DEFAULT_LIMIT = 10
+
+# The database holds the off-topic wire copy too.  A question about "the
+# news" means the local news, so every template counts the same stories the
+# feed shows.
+LOCAL_ONLY = "COALESCE(is_local, 1) = 1"
 
 _PLACES_CACHE: list[dict[str, Any]] | None = None
 _TALUKA_CACHE: set[str] | None = None
@@ -111,7 +117,8 @@ def template_sql(question: str) -> tuple[str, tuple[Any, ...]] | None:
     # top-N by group for a category in a time window
     if cat and gb and gb != "category":
         sql = (
-            f"SELECT {gb}, COUNT(*) AS n FROM articles WHERE category = ? "
+            f"SELECT {gb}, COUNT(*) AS n FROM articles "
+            f"WHERE category = ? AND {LOCAL_ONLY} "
         )
         params: list[Any] = [cat]
         if tw_sql:
@@ -122,22 +129,34 @@ def template_sql(question: str) -> tuple[str, tuple[Any, ...]] | None:
     # category + named taluka (e.g. "crime news in Bardez")
     if cat and d.get("taluka"):
         return (
-            "SELECT title, source, published FROM articles WHERE category = ? AND taluka = ? ORDER BY published DESC LIMIT ?",
+            "SELECT title, source, published FROM articles "
+            f"WHERE category = ? AND taluka = ? AND {LOCAL_ONLY} "
+            "ORDER BY published DESC LIMIT ?",
             (cat, d["taluka"], limit),
         )
 
     # sentiment by category (checked before plain count)
     if cat and d.get("sentiment"):
-        return "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? GROUP BY sentiment", (cat,)
+        return (
+            "SELECT sentiment, COUNT(*) AS n FROM articles "
+            f"WHERE category = ? AND {LOCAL_ONLY} GROUP BY sentiment",
+            (cat,),
+        )
 
     # count by category
     if cat and not gb:
-        return "SELECT COUNT(*) AS n FROM articles WHERE category = ?", (cat,)
+        return (
+            "SELECT COUNT(*) AS n FROM articles "
+            f"WHERE category = ? AND {LOCAL_ONLY}",
+            (cat,),
+        )
 
     # latest N articles for a locality
     if d.get("locality") and ("latest" in question.lower() or "recent" in question.lower()):
         return (
-            "SELECT title, source, published FROM articles WHERE locality = ? ORDER BY published DESC LIMIT ?",
+            "SELECT title, source, published FROM articles "
+            f"WHERE locality = ? AND {LOCAL_ONLY} "
+            "ORDER BY published DESC LIMIT ?",
             (d["locality"], limit),
         )
 
@@ -148,6 +167,8 @@ def template_sql(question: str) -> tuple[str, tuple[Any, ...]] | None:
 
 SQL_SYSTEM = f"""You write SQLite SELECT queries for the table articles({SCHEMA_SNIPPET}).
 Rules: return only one SELECT statement, no comments, no DML/DDL, no attached databases.
+Every query must include the predicate COALESCE(is_local, 1) = 1: is_local is 1 for a
+local Goa story and 0 for off-topic wire copy, and answers describe the local news only.
 Available columns: {SCHEMA_SNIPPET}.
 Published is stored as 'YYYY-MM-DD HH:MM:SS' UTC text.
 Allowed categories: {', '.join(['crime', 'accident', 'govt_scheme', 'tourism', 'civic', 'environment', 'politics', 'economy', 'weather', 'other'])}.
@@ -157,15 +178,15 @@ Allowed districts: North Goa, South Goa.
 
 FEW_SHOT = [
     ("which taluka had the most crime news this week",
-     "SELECT taluka, COUNT(*) AS n FROM articles WHERE category = ? AND date(published) >= date('now', '-6 days') AND taluka IS NOT NULL GROUP BY taluka ORDER BY n DESC LIMIT 10"),
+     "SELECT taluka, COUNT(*) AS n FROM articles WHERE category = ? AND COALESCE(is_local, 1) = 1 AND date(published) >= date('now', '-6 days') AND taluka IS NOT NULL GROUP BY taluka ORDER BY n DESC LIMIT 10"),
     ("how many accident news in north goa",
-     "SELECT COUNT(*) AS n FROM articles WHERE category = ? AND district = ?"),
+     "SELECT COUNT(*) AS n FROM articles WHERE category = ? AND district = ? AND COALESCE(is_local, 1) = 1"),
     ("latest 5 articles for panaji",
-     "SELECT title, source, published FROM articles WHERE locality = ? ORDER BY published DESC LIMIT 5"),
+     "SELECT title, source, published FROM articles WHERE locality = ? AND COALESCE(is_local, 1) = 1 ORDER BY published DESC LIMIT 5"),
     ("sentiment for tourism",
-     "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? GROUP BY sentiment"),
+     "SELECT sentiment, COUNT(*) AS n FROM articles WHERE category = ? AND COALESCE(is_local, 1) = 1 GROUP BY sentiment"),
     ("top 3 district by govt scheme",
-     "SELECT district, COUNT(*) AS n FROM articles WHERE category = ? AND district IS NOT NULL GROUP BY district ORDER BY n DESC LIMIT 3"),
+     "SELECT district, COUNT(*) AS n FROM articles WHERE category = ? AND COALESCE(is_local, 1) = 1 AND district IS NOT NULL GROUP BY district ORDER BY n DESC LIMIT 3"),
 ]
 
 
@@ -225,6 +246,29 @@ def run_sql(sql: str, params: tuple[Any, ...] = (), db_path: str | None = None
     finally:
         conn.close()
     return columns, rows
+
+
+def show_sql(sql: str, params: tuple[Any, ...] = ()) -> str:
+    """The statement with its values inlined, for display.
+
+    The SQL is shown to the user so they can see what was asked of the
+    database.  Showing "category = ?" alone says nothing, so the values are
+    substituted for the display only; the statement that runs is still
+    parameterised.
+    """
+    if not params:
+        return sql
+    values = list(params)
+
+    def _quote(value: Any) -> str:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+        return "'" + str(value).replace("'", "''") + "'"
+
+    out = sql
+    for value in values:
+        out = out.replace("?", _quote(value), 1)
+    return out
 
 
 def count_placeholders(sql: str) -> int:

@@ -21,6 +21,53 @@ from tapal.relevance import is_local_story
 
 TITLE_NEAR_DUP_RATIO = 0.92
 
+# UTF-8 text that was decoded as cp1252/latin-1 on its way in ("â€™" for a
+# right single quote, "â€œ" for an opening quote).  The byte round-trip
+# repairs it; the explicit pairs cover text where the round-trip breaks.
+_MOJIBAKE_SUSPECTS = ("â", "Ã", "Â")
+_MOJIBAKE_PAIRS = {
+    "â€™": "’", "â€˜": "‘", "â€œ": "“", "â€\u009d": "”", "â€“": "–",
+    "â€”": "—", "â€¦": "…", "â€¢": "•", "Ã©": "é", "Ã¨": "è",
+    "Ã ": "à", "Ã±": "ñ", "â‚¬": "€",
+}
+
+
+def _repair_mojibake(text: str) -> str:
+    """Undo a UTF-8-as-cp1252 decode, e.g. "Womenâ€™s" -> "Women’s"."""
+    if not text or not any(s in text for s in _MOJIBAKE_SUSPECTS):
+        return text
+    for encoding in ("cp1252", "latin-1"):
+        try:
+            repaired = text.encode(encoding).decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            continue
+        if sum(repaired.count(s) for s in _MOJIBAKE_SUSPECTS) < sum(
+            text.count(s) for s in _MOJIBAKE_SUSPECTS
+        ):
+            text = repaired
+            break
+    for broken, fixed in _MOJIBAKE_PAIRS.items():
+        text = text.replace(broken, fixed)
+    return text
+
+
+def _clip_document(text: str, limit: int = 300) -> str:
+    """Cut a document to a limit on a word boundary.
+
+    Cutting mid-word leaves the snippet unreadable, which is what the
+    summary of an article ends on.  Text with no space in the window is
+    hard-cut so the ellipsis still fits inside the limit.
+    """
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    if " " in window:
+        cut = window.rsplit(" ", 1)[0].rstrip(",;:-")
+    else:
+        cut = window[: limit - 1]
+    return cut + "…"
+
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS articles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,10 +155,10 @@ def clean_snippet(snippet: str | None) -> str | None:
     if snippet is None:
         return None
     text = BeautifulSoup(str(snippet), "html.parser").get_text(" ")
-    text = unescape(text).strip()
+    text = _repair_mojibake(unescape(text)).strip()
     text = " ".join(text.split())
     text = re.sub(r"\s+([.,!?;:])", r"\1", text)
-    return text[:300] if text else None
+    return _clip_document(text, 300) if text else None
 
 
 def _near_duplicate_title(existing: list[str], title: str, ratio: float = TITLE_NEAR_DUP_RATIO) -> bool:
@@ -353,6 +400,78 @@ def repair_summaries(db_path: str | None = None) -> int:
                     "UPDATE articles SET summary = ? WHERE id = ?", (cleaned, rid)
                 )
                 fixed += 1
+        conn.commit()
+        return fixed
+    finally:
+        conn.close()
+
+
+def repair_mojibake(db_path: str | None = None) -> int:
+    """Repair mojibake already stored in title/snippet/summary columns.
+
+    ``clean_snippet`` repairs new scrapes, but rows stored before the
+    encoding fix keep their broken characters until they are rewritten.
+    Returns the number of rows changed.
+    """
+    db_path = db_path or config_db_path()
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, title, snippet, summary FROM articles"
+        ).fetchall()
+        fixed = 0
+        for rid, title, snippet, summary in rows:
+            updates: list[str] = []
+            params: list[Any] = []
+            for column, value in (
+                ("title", title), ("snippet", snippet), ("summary", summary),
+            ):
+                if value:
+                    repaired = _repair_mojibake(str(value))
+                    if repaired != value:
+                        updates.append(f"{column} = ?")
+                        params.append(repaired)
+            if updates:
+                conn.execute(
+                    f"UPDATE articles SET {', '.join(updates)} WHERE id = ?",
+                    (*params, rid),
+                )
+                fixed += 1
+        conn.commit()
+        return fixed
+    finally:
+        conn.close()
+
+
+def repair_snippets(db_path: str | None = None) -> int:
+    """Trim stored snippets that were hard-cut mid-word at the old 300 cap.
+
+    Snippets stored before the word-boundary clip end mid-word
+    ("…the acc").  The lost words cannot be recovered, so the partial
+    final word is dropped and an ellipsis marks the cut.  Returns the
+    number of rows changed.
+    """
+    db_path = db_path or config_db_path()
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, snippet FROM articles WHERE snippet IS NOT NULL"
+        ).fetchall()
+        fixed = 0
+        for rid, snippet in rows:
+            text = str(snippet)
+            if (
+                len(text) >= 300
+                and text[-1].isalnum()
+                and " " in text
+            ):
+                trimmed = text.rsplit(" ", 1)[0].rstrip(",;:-") + "…"
+                if trimmed != text:
+                    conn.execute(
+                        "UPDATE articles SET snippet = ? WHERE id = ?",
+                        (trimmed, rid),
+                    )
+                    fixed += 1
         conn.commit()
         return fixed
     finally:

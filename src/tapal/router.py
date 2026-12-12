@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 SQL_KEYWORDS = ("how many", "count", "most", "fewest", "which taluka", "which district",
-                "list", "compare", "more than", "less than", "rank", "top")
+                "list", "compare", "more than", "less than", "rank", "top",
+                "latest", "recent")
 RAG_KEYWORDS = ("what", "tell me", "summary", "summarise", "summarize", "happen",
                 "details", "about", "who", "why")
 

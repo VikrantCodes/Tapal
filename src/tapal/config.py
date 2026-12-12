@@ -137,7 +137,7 @@ CATEGORY_COLOURS_LIGHT = {
     "weather": "#0f766e",
     "politics": "#4338ca",
     "economy": "#6b21a8",
-    "environment": "#0f766e",
+    "environment": "#3f6212",
     "culture_sports": "#b45309",
     "other": "#5b6472",
 }

@@ -346,3 +346,48 @@
   selected and the list showed a single story. It now follows the selection
 - [x] T220 A stale server was serving an old build, which made the app look
   broken during the crawl
+
+## Briefing, Pulse and Ask follow-up
+
+- [x] T221 `store.py` opened with a helper defined before the `__future__`
+  import, so every fresh process failed with a SyntaxError while the
+  already-running server kept serving the cached module. The helper sits
+  below the imports now
+- [x] T222 Stored snippets carried mojibake ("Womenâ€™s"). `_repair_mojibake`
+  runs in `clean_snippet` for new scrapes and as a corpus pass
+  (`store.repair_mojibake`, wired into `tapal backfill` and Refresh) for
+  rows already stored
+- [x] T223 The word-boundary clip overflowed its limit by the ellipsis when
+  the window held no space. It hard-cuts instead, so the cap holds
+- [x] T224 The briefing payload now carries `is_demo` and `has_pin`, so the
+  briefing badges synthetic rows and marks statewide rows "No pin" instead
+  of drawing a pin glyph for them, exactly like the feed cards
+- [x] T225 Every Pulse aggregate — hotspots, sources, the 7-day timeline,
+  the sentiment mix — is recomputed from the filtered frame. An empty
+  filter shows empty panels rather than the global numbers, and a zero day
+  draws no bar while a quiet day draws a stub, each with a count tooltip
+- [x] T226 The Ask SQL templates count local stories only, so "how many crime
+  news" agrees with the feed; "latest …" routes to SQL; the displayed SQL
+  shows its bound values; and a zero-row answer says no local stories match
+- [x] T227 Snippets shown through Ask are clipped on a word boundary in both
+  the store and the dashboard, never mid-word
+- [x] T228 The insights hotspots and timeline are local-only, matching the
+  briefing and the feed
+- [x] T229 The source health panel is capped and scrolls instead of growing
+  without bound
+- [x] T230 Regression tests for the mojibake repair, the briefing flags, the
+  filtered and empty Pulse snapshots, the bar heights, the SQL display and
+  the local-only templates
+- [x] T231 The LLM SQL path was still ungated: the advertised schema gained
+  `is_local`, and the system prompt and every few-shot example now carry the
+  local predicate, so generated queries count the same stories as the feed
+- [x] T232 The vector index indexed the off-topic wire copy too. Rebuild and
+  the keyword fallback are local-only now, and the Ask card no longer prints
+  the title twice (the indexed document opens with it)
+- [x] T233 Snippets stored before the word-boundary clip still end mid-word.
+  `store.repair_snippets` drops the partial final word and marks the cut
+  with an ellipsis; wired into `tapal backfill` and Refresh
+- [x] T234 Follow-ups from the re-audit: explicit empty states for the
+  activity and sentiment panels, a row-count caption under SQL results, and
+  the light palette's duplicated weather/environment colour resolved (with
+  a uniqueness test for both palettes). Suite: 373 tests

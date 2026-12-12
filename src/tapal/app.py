@@ -26,7 +26,7 @@ import os
 
 import pandas as pd
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
@@ -51,6 +51,8 @@ from tapal.store import (
     clean_and_store,
     distinct,
     get_articles,
+    repair_mojibake,
+    repair_snippets,
     repair_summaries,
 )
 from tapal.theme import Theme, get_theme
@@ -114,6 +116,25 @@ def _theme() -> Theme:
     if system_type == "light":
         return get_theme(False)
     return get_theme(True)
+
+
+def _clip_text(text: str, limit: int) -> str:
+    """Cut a snippet to a limit on a word boundary."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    if " " in window:
+        return window.rsplit(" ", 1)[0].rstrip(",;:-") + "…"
+    return window[: limit - 1] + "…"
+
+
+def _day_label(day: str) -> str:
+    """A day as "06 Dec", the same format the timestamps use."""
+    try:
+        return datetime.strptime(str(day)[:10], "%Y-%m-%d").strftime("%d %b")
+    except Exception:  # noqa: BLE001
+        return str(day)[5:]
 
 
 def _plural(count: int, singular: str, plural: str | None = None) -> str:
@@ -1180,7 +1201,12 @@ def _run_refresh() -> None:
         try:
             located = backfill_locations()
             repaired = repair_summaries()
-            log.append(f"backfilled {located}, repaired {repaired}")
+            mojibake = repair_mojibake()
+            snippets = repair_snippets()
+            log.append(
+                f"backfilled {located}, repaired {repaired}, "
+                f"encoding {mojibake}, snippets {snippets}"
+            )
         except Exception as exc:  # noqa: BLE001
             log.append(f"backfill skipped ({exc})")
         try:
@@ -1675,7 +1701,122 @@ def _render_legend() -> None:
     )
 
 
-def _render_insights(snapshot: dict) -> None:
+def _filtered_snapshot(snapshot: dict, filtered: pd.DataFrame) -> dict:
+    """The Pulse numbers for the stories the feed is showing.
+
+    Every aggregate the Pulse tab prints — hotspots, sources, the 7-day
+    timeline and the sentiment mix — is recomputed from the filtered
+    frame, so the tab cannot contradict the list above it.  An empty
+    frame yields empty panels and a zeroed timeline, not the global
+    numbers.
+    """
+    out = dict(snapshot)
+    out["hotspots"] = _hotspot_counts(filtered)
+    out["sources"] = _group_counts(filtered, "source")
+    out["timeline"] = _filtered_timeline(filtered)
+    out["sentiment"] = _filtered_sentiment(filtered)
+    out["category_mix"] = _filtered_category_mix(filtered)
+    return out
+
+
+def _group_counts(filtered: pd.DataFrame, column: str) -> list[dict]:
+    """Counts per value of a column, biggest first."""
+    counts: Counter = Counter()
+    if column in filtered.columns:
+        for value in filtered[column].dropna():
+            text = str(value).strip()
+            if text:
+                counts[text] += 1
+    return [
+        {"taluka": k, "source": k, "category": "other", "count": v}
+        for k, v in counts.most_common()
+    ]
+
+
+def _hotspot_counts(filtered: pd.DataFrame) -> list[dict]:
+    """Taluka counts with each taluka's dominant category, biggest first."""
+    if "taluka" not in filtered.columns or filtered.empty:
+        return []
+    rows = []
+    counts = Counter(
+        str(v).strip() for v in filtered["taluka"].dropna() if str(v).strip()
+    )
+    for taluka, count in counts.most_common(5):
+        cats = Counter(
+            str(c) for c in filtered.loc[
+                filtered["taluka"].astype(str).str.strip() == taluka, "category"
+            ].dropna() if str(c).strip()
+        ) if "category" in filtered.columns else Counter()
+        rows.append({
+            "taluka": taluka,
+            "source": taluka,
+            "category": cats.most_common(1)[0][0] if cats else "other",
+            "count": count,
+        })
+    return rows
+
+
+def _filtered_timeline(filtered: pd.DataFrame, days: int = 7) -> list[dict]:
+    """Per-day counts over the last `days` days, from the filtered frame.
+
+    The window matches ``insights.timeline`` (the trailing week in UTC),
+    so the zero days line up with the global chart.
+    """
+    counts: Counter = Counter()
+    if "published" in filtered.columns:
+        for value in filtered["published"].dropna():
+            day = str(value)[:10]
+            if len(day) == 10 and day[4] == "-" and day[7] == "-":
+                counts[day] += 1
+    today = datetime.now(timezone.utc).date()
+    out = []
+    for i in range(days):
+        day = (today - timedelta(days=days - 1 - i)).isoformat()
+        out.append({"day": day, "count": counts.get(day, 0)})
+    return out
+
+
+def _filtered_sentiment(filtered: pd.DataFrame) -> dict:
+    """Sentiment buckets for the filtered frame (missing counts neutral)."""
+    out = {"negative": 0, "neutral": 0, "positive": 0}
+    if "sentiment" not in filtered.columns:
+        return out
+    keys = {-1: "negative", 0: "neutral", 1: "positive"}
+    for value in filtered["sentiment"].fillna(0):
+        try:
+            out[keys.get(int(value), "neutral")] += 1
+        except (TypeError, ValueError):
+            out["neutral"] += 1
+    return out
+
+
+def _filtered_category_mix(filtered: pd.DataFrame) -> list[dict]:
+    """Category shares for the filtered frame, canonical order first."""
+    if "category" not in filtered.columns or filtered.empty:
+        return []
+    counts = Counter(
+        str(c).strip() or "other"
+        for c in filtered["category"].fillna("other")
+    )
+    total = sum(counts.values()) or 1
+    order = {cat: i for i, cat in enumerate(CATEGORIES)}
+    rows = [
+        {"category": cat, "count": n, "pct": round(n / total * 100, 1)}
+        for cat, n in counts.items()
+    ]
+    rows.sort(key=lambda r: (order.get(r["category"], len(order)), -r["count"]))
+    return rows
+
+
+def _render_insights(snapshot: dict, filtered: pd.DataFrame | None = None) -> None:
+    """The Pulse tab.
+
+    It describes the same slice the feed shows: with a filter applied the
+    hotspots, the sources and the activity follow it, so the numbers cannot
+    contradict the list above.
+    """
+    if filtered is not None:
+        snapshot = _filtered_snapshot(snapshot, filtered)
     col1, col2 = st.columns(2)
     with col1:
         rows = "".join(
@@ -1696,7 +1837,7 @@ def _render_insights(snapshot: dict) -> None:
         ) or '<div class="tp-empty">No sources yet</div>'
         st.markdown(
             '<div class="tp-panel"><div class="tp-label">Source health</div>'
-            f'{rows}</div>',
+            f'<div style="max-height:220px;overflow-y:auto">{rows}</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -1720,14 +1861,29 @@ def _render_briefing() -> None:
     )
     for group in payload["groups"]:
         colour = _category_colour(group["category"])
-        items = "".join(
-            f'<a class="tp-brief-item" href="{_esc(item["link"])}" target="_blank">'
-            f'<b>{_esc(item["title"])}</b>'
-            + (f'<i>{_esc(item["hook"])}</i>' if item["hook"] else "")
-            + f'<small>{_esc(item["source"])} · {_esc(item["when"])} · '
-              f'📍 {_esc(item["locality"])}</small></a>'
-            for item in group["items"]
-        )
+        chunks = []
+        for item in group["items"]:
+            # The briefing carries the same markers as the feed cards: a
+            # statewide story says so instead of wearing a pin glyph, and
+            # a synthetic row is badged as a demo record.
+            if item.get("has_pin", True):
+                place = f'📍 {_esc(item["locality"])}'
+            else:
+                place = f'🌐 {_esc(item["locality"])} · statewide · No pin'
+            demo = (
+                ' · <span class="tp-chip live">Demo record</span>'
+                if item.get("is_demo")
+                else ""
+            )
+            chunks.append(
+                f'<a class="tp-brief-item" href="{_esc(item["link"])}" '
+                f'target="_blank" rel="noopener noreferrer">'
+                f'<b>{_esc(item["title"])}</b>'
+                + (f'<i>{_esc(item["hook"])}</i>' if item["hook"] else "")
+                + f'<small>{_esc(item["source"])} · {_esc(item["when"])} · '
+                  f'{place}{demo}</small></a>'
+            )
+        items = "".join(chunks)
         st.markdown(
             f'<div class="tp-panel" style="margin-bottom:.5rem">'
             f'<div class="tp-brief-head">'
@@ -1952,31 +2108,57 @@ def main() -> None:
         _render_briefing()
 
     with tab_pulse:
-        _render_insights(snapshot)
-        timeline = snapshot["timeline"]
+        # The whole tab describes the filtered slice, timeline and
+        # sentiment included, so it cannot contradict the feed.
+        pulse = _filtered_snapshot(snapshot, df)
+        _render_insights(pulse)
+        timeline = pulse["timeline"]
         peak = max((t["count"] for t in timeline), default=0) or 1
+
+        def _bar_height(count: int) -> int:
+            # A zero day draws no bar at all; a real day always draws at
+            # least a stub, so 0, 1 and the peak stay distinguishable.
+            if count <= 0:
+                return 0
+            return max(3, round(count / peak * 74))
+
         bars = "".join(
-            f'<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:.35rem">'
-            f'<div style="width:100%;height:{max(6, int(t["count"] / peak * 74))}px;'
+            f'<div style="flex:1;display:flex;flex-direction:column;'
+            f'align-items:center;gap:.35rem"'
+            f' title="{_day_label(t["day"])}: {t["count"]} '
+            f'{"story" if t["count"] == 1 else "stories"}">'
+            f'<div style="width:100%;height:{_bar_height(t["count"])}px;'
             f'border-radius:5px 5px 2px 2px;background:var(--tp-text);opacity:.75"></div>'
-            f'<span style="font-size:.6rem;color:var(--tp-muted)">{t["day"][5:]}</span></div>'
+            f'<span style="font-size:.6rem;color:var(--tp-muted)">'
+            f'{_day_label(t["day"])}</span></div>'
             for t in timeline
         )
+        if sum(t["count"] for t in timeline) == 0:
+            activity_body = (
+                '<div class="tp-empty">No stories in this slice in the last 7 days.</div>'
+            )
+        else:
+            activity_body = (
+                f'<div style="display:flex;gap:.45rem;align-items:flex-end;'
+                f'height:96px;margin-top:.6rem">{bars}</div>'
+            )
         st.markdown(
             '<div class="tp-panel" style="margin-top:.5rem">'
             '<div class="tp-label">7-day activity</div>'
-            f'<div style="display:flex;gap:.45rem;align-items:flex-end;height:96px;'
-            f'margin-top:.6rem">{bars}</div></div>',
+            f'{activity_body}</div>',
             unsafe_allow_html=True,
         )
-        sentiment = snapshot["sentiment"]
+        sentiment = pulse["sentiment"]
         total_sent = sum(sentiment.values()) or 1
-        sent_rows = "".join(
-            f'<div class="tp-row"><span>{name.title()}</span>'
-            f'<b>{value} <small style="color:var(--tp-muted)">'
-            f'({value / total_sent * 100:.0f}%)</small></b></div>'
-            for name, value in sentiment.items()
-        )
+        if sum(sentiment.values()) == 0:
+            sent_rows = '<div class="tp-empty">No sentiment data for this slice.</div>'
+        else:
+            sent_rows = "".join(
+                f'<div class="tp-row"><span>{name.title()}</span>'
+                f'<b>{value} <small style="color:var(--tp-muted)">'
+                f'({value / total_sent * 100:.0f}%)</small></b></div>'
+                for name, value in sentiment.items()
+            )
         st.markdown(
             '<div class="tp-panel"><div class="tp-label">Sentiment mix</div>'
             f'{sent_rows}</div>',
@@ -2027,14 +2209,19 @@ def main() -> None:
                         # The parameters come with the statement; without
                         # them SQLite reports a cryptic binding error.
                         columns, rows = sqlqa.run_sql(sql, params)
-                        st.code(sql, language="sql")
+                        # The placeholders carry no information on their
+                        # own, so the values are shown as well.
+                        st.code(sqlqa.show_sql(sql, params), language="sql")
                         if rows:
                             st.dataframe(
                                 [dict(zip(columns, row)) for row in rows],
                                 width="stretch",
                             )
+                            st.caption(
+                                f"{_plural(len(rows), 'row')} returned"
+                            )
                         else:
-                            st.write("No results.")
+                            st.write("No results — no local stories match that query.")
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"SQL path failed: {exc}")
                     sql_failed = True
@@ -2067,7 +2254,14 @@ def main() -> None:
                                         f"{meta.get('locality') or 'Goa-wide'}  ·  "
                                         f"{meta.get('published') or ''}"
                                     )
-                                    st.write(res["document"][:500])
+                                    # The indexed document opens with the
+                                    # title; the card already shows it, so
+                                    # do not print it twice.
+                                    document = res["document"] or ""
+                                    title = meta.get("title") or ""
+                                    if title and document.startswith(title):
+                                        document = document[len(title):].lstrip(" .:-")
+                                    st.write(_clip_text(document, 500))
                                     if meta.get("link"):
                                         st.link_button(
                                             "Read at source", meta["link"],

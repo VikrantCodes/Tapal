@@ -10,9 +10,39 @@ the same one-line summary and never expose an LLM prompt or reasoning echo.
 
 from __future__ import annotations
 
+import math
+
 from tapal.config import CATEGORIES
 from tapal.hooks import hook_line
 from tapal.store import get_articles
+
+
+def _is_demo(title, source) -> bool:
+    """True for synthetic sample rows, mirroring the feed cards.
+
+    The sample file marks its rows with the source "Tapal Demo" and a
+    "Tapal Demo:" title prefix; either marker is enough.
+    """
+    source = str(source or "").strip().lower()
+    title = str(title or "").strip().lower()
+    return (
+        "demo" in source
+        or title.startswith("demo:")
+        or title.startswith("tapal demo")
+    )
+
+
+def _has_pin(row) -> bool:
+    """True when the row carries coordinates (pandas reports them as NaN)."""
+    for value in (row.get("lat"), row.get("lon")):
+        if value is None:
+            return False
+        try:
+            if math.isnan(float(value)):
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
 
 
 def briefing_payload(db_path: str | None = None, limit: int | None = None) -> dict:
@@ -21,7 +51,8 @@ def briefing_payload(db_path: str | None = None, limit: int | None = None) -> di
     Shape:
         {"total": int, "groups": [{"category": str, "count": int,
                                    "items": [{"id", "title", "hook", "source",
-                                              "when", "locality", "link"}]}]}
+                                              "when", "locality", "link",
+                                              "is_demo", "has_pin"}]}]}
     """
     # The briefing is a local-news surface: off-topic wire copy is kept
     # out of it.
@@ -51,6 +82,8 @@ def briefing_payload(db_path: str | None = None, limit: int | None = None) -> di
                     "when": row.get("published") or "",
                     "locality": row.get("locality") or "Goa-wide",
                     "link": row.get("link") or "",
+                    "is_demo": _is_demo(row.get("title"), row.get("source")),
+                    "has_pin": _has_pin(row),
                 }
             )
         groups.append(

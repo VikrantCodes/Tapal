@@ -240,7 +240,8 @@ def _keyword_fallback(query: str, top_k: int, db_path: str | None = None) -> lis
         return []
     try:
         columns, rows = run_sql(
-            "SELECT id, title, snippet, source, link, locality, published FROM articles",
+            "SELECT id, title, snippet, source, link, locality, published FROM articles "
+            "WHERE COALESCE(is_local, 1) = 1",
             db_path=db_path,
         )
     except Exception as exc:  # noqa: BLE001
@@ -422,7 +423,8 @@ def rebuild(db_path: str | None = None) -> tuple[int, int, str]:
     conn = connect(db_path)
     try:
         rows = conn.execute(
-            "SELECT id, title, snippet, source, link, locality, published FROM articles"
+            "SELECT id, title, snippet, source, link, locality, published FROM articles "
+            "WHERE COALESCE(is_local, 1) = 1"
         ).fetchall()
     finally:
         conn.close()
