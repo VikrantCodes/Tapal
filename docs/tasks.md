@@ -517,3 +517,30 @@
   5 KB), drawn under the pins with the road name on hover
 - [x] T270 Regression tests for the highway layer and for the contrast
   between Goa and its neighbours.  Suite: 398 tests
+
+## The full crawl
+
+A crawl of every surface (header, ticker, four tabs, sidebar, map, feed,
+briefing, pulse, ask, settings, filters, accessibility and four viewport
+sizes) ran 85 checks in live-dark, live-light and demo mode.  It found
+three real defects.
+
+- [x] T271 "Reset view" never restored anything.  The home range is kept
+  in an object keyed by the figure's revision, but the reset looked it up
+  with the plot element as the key, so it always found nothing
+- [x] T272 The home view was captured before Plotly had widened the range
+  to preserve the aspect ratio, so the reset landed on a slightly
+  different frame than the opening view.  The home is now the widest
+  view the map has been in
+- [x] T273 A filter that came from a deep link could not be cleared: the
+  URL parameter was re-applied on every run, so the emptied list was
+  filled again immediately and the chip appeared to do nothing.  The
+  parameter applies once, when the page is opened, and clearing a filter
+  removes it from the address bar
+- [x] T274 Streamlit leaves a second, empty trigger behind when a popover
+  has been opened.  It was an unlabelled button in the accessibility tree;
+  it is now hidden from it
+- [x] T275 The pulse control had no tooltip; every other map control had
+  one
+- [x] T276 Regression tests for the reset, the home range, the deep link
+  and the popover trigger.  Suite: 402 tests

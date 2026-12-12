@@ -528,6 +528,60 @@ def test_goa_reads_as_a_shape_of_its_own():
     assert ratio(LIGHT.land, LIGHT.sea) >= 1.0
 
 
+# ------------------------------------------------------- the map's controls
+
+
+def test_the_reset_button_restores_the_view():
+    """The home range was looked up with the plot element as the key.
+
+    ``homeRanges`` is keyed by the figure's revision (a string), so
+    ``homeRanges.get(plot)`` returned nothing and "Reset view" never
+    restored anything.
+    """
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    assert "homeRanges.get(plot)" not in bridge
+    assert "homeRanges[homeKey(plot)]" in bridge
+
+
+def test_the_home_view_is_the_widest_one_seen():
+    """The home used to be the first range seen, captured before Plotly had
+    widened it to preserve the aspect ratio, so the reset landed on a
+    slightly different frame than the opening view."""
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    remember = bridge[bridge.index("function rememberHome"):]
+    remember = remember[: remember.index("\n  function ")]
+    assert "known.x[1] - known.x[0] >= span" in remember
+
+
+# -------------------------------------------------------------- deep links
+
+
+def test_a_deep_link_filter_can_be_cleared():
+    """The URL parameter was re-applied on every run, so clearing a filter
+    that came from the link was undone immediately."""
+    source = APP[APP.index("def main("):]
+    assert "url_filters_applied" in source
+    # The parameter is read inside the one-time guard, not on every run.
+    guard = source.index('if not st.session_state.get("url_filters_applied"):')
+    read = source.index('query_params.get("category")')
+    assert guard < read, "the deep link must be read after the guard"
+    clear = APP[APP.index("def _clear_filter("):]
+    clear = clear[: clear.index("\ndef ")]
+    assert "st.query_params" in clear
+
+
+# ----------------------------------------------------------- accessibility
+
+
+def test_the_duplicate_popover_trigger_is_hidden():
+    """Streamlit leaves a second, empty trigger behind when a popover has
+    been opened: an unlabelled button in the accessibility tree."""
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    assert "aria-hidden" in bridge
+    assert "st-key-tp_theme_popover button" in bridge
+    assert "st-key-tp_settings_popover button" in bridge
+
+
 def test_mid_word_snippets_are_trimmed_on_repair(tmp_path):
     """Snippets hard-cut at the old 300 cap lose their partial final word."""
     from tapal.store import clean_and_store, get_articles, repair_snippets

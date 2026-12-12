@@ -1133,7 +1133,8 @@ def _render_map_controls() -> None:
           <button class="tp-mapctl wide" data-mapctl="reset" title="Reset the view"
                   aria-label="Reset the map view">Reset view</button>
           <button class="tp-mapctl wide" data-mapctl="pulse" data-state="on"
-                  aria-pressed="true" aria-label="Toggle the pin pulse">Pulse: On</button>
+                  aria-pressed="true" aria-label="Toggle the pin pulse"
+                  title="Pulse the selected pin on and off">Pulse: On</button>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1653,6 +1654,13 @@ def _clear_filter(kind: str, value: str) -> None:
         st.session_state.selected_locality = None
         st.session_state.selected_article_id = None
         st.session_state.zoom_level = "state"
+    # The address bar has to match the view: a link that still says
+    # ?category=crime would re-apply the filter on the next reload.
+    try:
+        if kind in ("category", "locality") and kind in st.query_params:
+            del st.query_params[kind]
+    except Exception:  # noqa: BLE001
+        pass
     st.rerun()
 
 
@@ -2366,10 +2374,16 @@ def main() -> None:
     _inject_css(theme)
 
     query_params = st.query_params
-    if query_params.get("category") and not st.session_state.category:
-        st.session_state.category = [query_params.get("category")]
-    if query_params.get("locality") and st.session_state.selected_locality is None:
-        st.session_state.selected_locality = query_params.get("locality")
+    # A deep link applies its filters once, when the page is opened.  It
+    # used to be re-applied on every run, so clearing a filter that came
+    # from the URL was undone immediately: the list became empty, the
+    # parameter filled it again, and the chip appeared to do nothing.
+    if not st.session_state.get("url_filters_applied"):
+        st.session_state["url_filters_applied"] = True
+        if query_params.get("category") and not st.session_state.category:
+            st.session_state.category = [query_params.get("category")]
+        if query_params.get("locality") and st.session_state.selected_locality is None:
+            st.session_state.selected_locality = query_params.get("locality")
 
     places = load_places()
     snapshot = insights.dashboard_snapshot()

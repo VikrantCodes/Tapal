@@ -94,10 +94,16 @@ TEMPLATE = r"""
   function rememberHome() {
     plots().forEach(function (plot) {
       const key = homeKey(plot);
-      if (homeRanges[key]) return;
       const x = plot.layout.xaxis && plot.layout.xaxis.range;
       const y = plot.layout.yaxis && plot.layout.yaxis.range;
       if (!x || !y) return;
+      const span = x[1] - x[0];
+      const known = homeRanges[key];
+      // The home is the widest view the map has been in.  It used to be
+      // the first one seen, which was captured before Plotly had finished
+      // widening the range to preserve the aspect ratio, so "Reset view"
+      // returned to a slightly different frame than the opening view.
+      if (known && known.x[1] - known.x[0] >= span) return;
       // The range the chart is actually showing with, which is wider than
       // the nominal one because Plotly widens it to preserve the aspect
       // ratio.  Reset has to return to exactly this.
@@ -127,7 +133,10 @@ TEMPLATE = r"""
   function resetView() {
     rememberHome();
     plots().forEach(function (plot) {
-      const home = homeRanges.get(plot);
+      // The home range is keyed by the figure's revision, not by the plot
+      // element: looking it up with the element returned nothing, so
+      // "Reset view" never restored anything.
+      const home = homeRanges[homeKey(plot)];
       if (!home) return;
       try {
         parentWin.Plotly.relayout(plot, {
@@ -642,6 +651,24 @@ TEMPLATE = r"""
       const holder = el.closest("div[aria-hidden='true']") || el;
       if (holder && holder.parentElement) holder.remove();
       else el.remove();
+    });
+    // A popover keeps a second, empty trigger in the DOM once it has been
+    // opened.  It has no name, so a screen reader announced it as an
+    // unlabelled button, and it is a duplicate of the real trigger.
+    parentDoc.querySelectorAll(
+      '.st-key-tp_theme_popover button, .st-key-tp_settings_popover button'
+    ).forEach(function (button) {
+      const named = (button.innerText || "").trim() ||
+        button.getAttribute("aria-label") || button.title;
+      if (named) return;
+      const box = button.getBoundingClientRect();
+      if (box.width && box.height) {
+        // Visible but nameless: give it a name rather than removing it.
+        button.setAttribute("aria-label", "Open");
+        return;
+      }
+      button.setAttribute("aria-hidden", "true");
+      button.setAttribute("tabindex", "-1");
     });
   }
 
