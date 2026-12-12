@@ -279,6 +279,19 @@ def _inject_css(theme: Theme) -> None:
         [data-testid="stToolbarActions"] > [data-testid="stMainMenu"],
         [data-testid="stDecoration"],
         [data-testid="stStatusWidget"] {{ display: none !important; }}
+        /* The deployment controls.  Streamlit has renamed this button
+           between releases, and on Community Cloud it is rendered as a
+           plain link inside the toolbar, so the container and every known
+           variant are hidden rather than one guessed test id. */
+        [data-testid="stAppDeployButton"],
+        [data-testid="stToolbarDeployButton"],
+        [data-testid="stDeployButton"],
+        [data-testid="stToolbarActions"] a[href*="streamlit.app"],
+        [data-testid="stToolbarActions"] a[href*="/deploy"],
+        [data-testid="stToolbarActions"] button[aria-label*="Deploy" i],
+        [data-testid="stToolbarActions"] a[title*="Deploy" i] {{
+          display: none !important;
+        }}
         [data-testid="stSidebarCollapseButton"],
         [data-testid="stExpandSidebarButton"],
         [data-testid="stSidebarCollapsedContent"] button,
@@ -329,6 +342,41 @@ def _inject_css(theme: Theme) -> None:
           color: {theme.text} !important;
         }}
         div[data-baseweb="select"] svg {{ fill: {theme.muted}; }}
+        /* Newer Streamlit renders the selectbox and multiselect with
+           react-aria instead of baseweb.  The old selector missed the
+           control entirely, so the dropdown kept Streamlit's white
+           background and bled a light box into the dark sidebar. */
+        [data-testid="stSelectbox"] .react-aria-ComboBox > div,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox > div,
+        [data-testid="stSelectbox"] [role="combobox"],
+        [data-testid="stMultiSelect"] [role="combobox"] {{
+          background: {theme.surface} !important;
+          border: 1px solid {theme.border} !important;
+          border-radius: 9px !important;
+          color: {theme.text} !important;
+        }}
+        [data-testid="stSelectbox"] .react-aria-ComboBox button,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox button {{
+          background: transparent !important;
+          color: {theme.text} !important;
+          border-color: {theme.border} !important;
+        }}
+        [data-testid="stSelectbox"] .react-aria-ComboBox svg,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox svg {{
+          fill: {theme.muted} !important;
+        }}
+        [data-testid="stSelectbox"] [role="listbox"],
+        [data-testid="stMultiSelect"] [role="listbox"] {{
+          background: {theme.surface} !important;
+          border: 1px solid {theme.border_strong} !important;
+          color: {theme.text} !important;
+        }}
+        [data-testid="stSelectbox"] [role="option"],
+        [data-testid="stMultiSelect"] [role="option"] {{ color: {theme.text} !important; }}
+        [data-testid="stSelectbox"] [role="option"]:hover,
+        [data-testid="stMultiSelect"] [role="option"]:hover {{
+          background: {theme.surface_alt} !important;
+        }}
         div[data-baseweb="popover"] [role="listbox"],
         [data-testid="stSelectboxVirtualDropdown"] [role="listbox"] {{
           background: {theme.surface} !important;
@@ -389,6 +437,30 @@ def _inject_css(theme: Theme) -> None:
         }}
         .stButton button[kind="primary"]:hover {{ opacity: .88; }}
         .stButton button:disabled {{ opacity: .38; }}
+        /* The popover triggers (theme, settings) are not st.button widgets,
+           so the rule above never reached them: they kept Streamlit's
+           white background and, in dark mode, white text on white - an
+           invisible control. */
+        [data-testid="stPopoverButton"] {{
+          background: {theme.surface} !important;
+          border: 1px solid {theme.border} !important;
+          color: {theme.text} !important;
+          border-radius: 9px !important;
+        }}
+        [data-testid="stPopoverButton"] svg {{ fill: {theme.text} !important; }}
+        [data-testid="stPopoverButton"]:hover {{
+          background: {theme.surface_alt} !important;
+          border-color: {theme.border_strong} !important;
+        }}
+        /* The sidebar collapse control is drawn in Streamlit's own text
+           colour, which is dark on the dark sidebar. */
+        [data-testid="stSidebarCollapseButton"],
+        [data-testid="stExpandSidebarButton"] {{
+          color: {theme.muted} !important;
+          border-color: {theme.muted} !important;
+        }}
+        [data-testid="stSidebarCollapseButton"] svg,
+        [data-testid="stExpandSidebarButton"] svg {{ fill: {theme.muted} !important; }}
 
         .stTabs [data-baseweb="tab-list"] {{ gap: .1rem; border-bottom: 1px solid {theme.border}; }}
         .stTabs [data-baseweb="tab"] {{
@@ -667,22 +739,31 @@ def _inject_css(theme: Theme) -> None:
            dispatch list moves.  A sticky pane alone is not enough - it can
            only stick for as far as its parent column is taller than it. */
         .st-key-tp_map_pane, .st-key-tp_feed_pane {{
-          /* The pane is a flex item.  Without these the flex algorithm
-             stretches it to the column and the page scrolls again, and the
-             height the bridge sets is ignored. */
           flex: 0 0 auto !important;
           align-self: flex-start !important;
-          height: calc(100vh - 248px);
+          height: calc(100vh - var(--tp-header-h, 248px));
           min-height: 320px;
         }}
-        /* The chart fills what is left of the map pane under the legend. */
+        /* The chart fills the whole map pane.  Streamlit gives the chart's
+           element container a fixed 450px flex basis (Plotly's default
+           height), which left the map in the top half of the pane with a
+           band of empty canvas below it.  The basis is dropped and the
+           container is given the pane's height instead. */
         .st-key-tp_map_pane {{
-          --tp-map-h: calc(100vh - 248px);
+          --tp-map-h: calc(100vh - var(--tp-header-h, 248px));
+          display: flex;
+          flex-direction: column;
+        }}
+        .st-key-tp_map_pane [data-testid="stElementContainer"] {{
+          flex: 0 0 auto !important;
+          height: var(--tp-map-h) !important;
+          min-height: 320px;
         }}
         .st-key-tp_map_pane .stPlotlyChart,
         .st-key-tp_map_pane [data-testid="stPlotlyChart"] {{
-          height: calc(var(--tp-map-h) - 96px) !important;
+          height: 100% !important;
           min-height: 320px;
+          flex: 1 1 auto !important;
         }}
         .st-key-tp_map_pane {{
           position: relative;
@@ -699,7 +780,10 @@ def _inject_css(theme: Theme) -> None:
         .st-key-tp_feed_pane::-webkit-scrollbar-thumb {{
           background: {theme.border_strong}; border-radius: 99px;
         }}
-        .st-key-tp_map_pane .js-plotly-plot {{ width: 100% !important; }}
+        .st-key-tp_map_pane .js-plotly-plot {{
+          width: 100% !important;
+          height: 100% !important;
+        }}
         /* The map labels get an outline instead of a second copy of the
            text, so nothing is drawn twice and it stays readable over both
            land and water. */
@@ -784,20 +868,29 @@ def _inject_css(theme: Theme) -> None:
 # ------------------------------------------------------- headline strip + sync
 
 
-def _render_headline_strip(headlines: list[str]) -> None:
-    """A thin strip of scrolling headlines; the latest one is highlighted."""
-    if not headlines:
+def _render_headline_strip(articles: list[dict]) -> None:
+    """A thin strip of scrolling headlines; the latest one is highlighted.
+
+    Each headline is a link to the source article. Clicking focuses the
+    corresponding dispatch in the feed and pans the map.
+    """
+    if not articles:
         return
 
-    def item(title: str, latest: bool) -> str:
+    def item(article: dict, latest: bool) -> str:
+        article_id = article.get("id")
+        link = _esc(article.get("link") or "#")
+        title = _esc(article.get("title") or "")
+        cls = "tp-marquee-item" + (" latest" if latest else "")
         return (
-            f'<span class="tp-marquee-item{" latest" if latest else ""}">'
-            f"<b>{_esc(title)}</b></span>"
+            f'<a class="{cls}" href="{link}" target="_blank" '
+            f'rel="noopener noreferrer" data-article-id="{article_id}">'
+            f"<b>{title}</b></a>"
         )
 
     # One copy only.  The bridge scrolls it and wraps it, so the headlines
     # are not duplicated in the DOM and a screen reader reads each one once.
-    items = "".join(item(t, i == 0) for i, t in enumerate(headlines))
+    items = "".join(item(a, i == 0) for i, a in enumerate(articles))
     st.markdown(
         f"""
         <div class="tp-strip">
@@ -1128,11 +1221,15 @@ def _render_header(snapshot: dict, headline: str) -> None:
     with ticker_col:
         # The headline itself lives in the strip below; repeating it here
         # would show the same story twice.  The header carries the status.
+        # It counts the LOCAL stories, because those are the ones the feed
+        # and the map show; the full corpus is in the tooltip.
         overview = snapshot["overview"]
         updated = (overview.get("latest") or "")[:16].replace("T", " ")
+        local = int(overview.get("local", overview.get("total", 0)))
+        corpus = int(overview.get("total", local))
         status = (
             f'<span class="tp-live"></span>'
-            f"<b>{overview['total']:,}</b> stories · "
+            f"<b>{local:,}</b> local stories · "
             f"<b>{overview['sources']:,}</b> sources · "
             f"<b>{overview['localities']:,}</b> places"
             + (f" · updated {updated}" if updated else "")
@@ -1140,7 +1237,8 @@ def _render_header(snapshot: dict, headline: str) -> None:
         st.markdown(
             '<div class="tp-header" style="padding:.55rem .85rem;border-left:none;'
             'border-right:none;border-radius:0;">'
-            f'<div class="tp-summary">{status}</div></div>',
+            f'<div class="tp-summary" title="Corpus: {corpus:,} stories '
+            f'({local:,} local)">{status}</div></div>',
             unsafe_allow_html=True,
         )
     with controls_col:
@@ -1309,14 +1407,13 @@ def _show_more() -> None:
 
 def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
                          snapshot: dict) -> None:
-    """The result count, the corpus facts and the active filter chips.
+    """The result count and active filter chips.
 
-    Every number here describes the same set: the filtered stories in
-    ``filtered``, against the local corpus of ``total``.  The map pins and
-    the cards are built from that same frame, so the figures cannot disagree.
+    The header already carries the corpus totals (local stories, sources,
+    places).  This strip therefore shows only the current view - how many
+    dispatches are on screen and, when a filter narrows the list, what the
+    narrowed slice contains.  Nothing is repeated.
     """
-    # Corpus: total stories, local stories, filtered: <b> sources, geocoded %
-    overview = snapshot["overview"]
     chips = _active_filters()
     # A chosen place is a selection, not a filter: it does not narrow the
     # list, so it is not counted as one.
@@ -1327,8 +1424,13 @@ def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
         f"{extra}</div>",
         unsafe_allow_html=True,
     )
+    if not narrowing:
+        # Nothing is narrowed, so there is no second line to show: the
+        # header already describes the whole corpus.
+        return
 
-    # The facts describe the filtered view, with the corpus totals beside it.
+    # The filtered slice: sources, places and geocoding coverage.  These
+    # describe the narrowing, not the corpus.
     places = int(filtered["locality"].nunique()) if not filtered.empty else 0
     sources = int(filtered["source"].nunique()) if not filtered.empty else 0
     located = 0
@@ -1343,14 +1445,15 @@ def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
     updated = ""
     if not filtered.empty and filtered["published"].notna().any():
         updated = str(filtered["published"].max())[:16].replace("T", " ")
-    st.markdown(
+    facts = (
         f'<div class="tp-count" style="margin-top:-.25rem">'
-        f"Showing <b>{shown}</b> of {total} dispatches"
-        f"{extra}</div>",
-        unsafe_allow_html=True,
+        f"filtered: <b>{_plural(sources, 'source')}</b> · "
+        f"<b>{_plural(places, 'place')}</b> · "
+        f"<b>{coverage}%</b> geocoded"
+        + (f" · updated {updated}" if updated else "")
+        + "</div>"
     )
-    if not chips:
-        return
+    st.markdown(facts, unsafe_allow_html=True)
     columns = st.columns(min(len(chips), 4))
     for index, (kind, value, label) in enumerate(chips):
         with columns[index % len(columns)]:
@@ -1393,8 +1496,11 @@ def _render_sidebar(places) -> None:
         st.session_state.time_range = dict(TIME_OPTIONS)[st.session_state.time_range_label]
         search_col, clear_col = st.columns([4, 1])
         with search_col:
+            # The placeholder has to fit a narrow sidebar: the earlier
+            # "Search headlines… (press / to focus)" was clipped mid-word.
             st.text_input(
-                "Search", key="search", placeholder="Search headlines…  (press / to focus)"
+                "Search", key="search", placeholder="Search headlines…",
+                help="Search the headlines (press / to focus)",
             )
         with clear_col:
             # The button only appears once there is something to clear.
@@ -1469,12 +1575,43 @@ def _is_demo_record(a) -> bool:
     """True when a record comes from the synthetic sample data.
 
     The sample file marks its rows with the source "Tapal Demo" and a
-    "Tapal Demo:" title prefix.  Either is enough, so a record stays
+    "Demo:" title prefix.  Either is enough, so a record stays
     recognisable even if one of the two is edited.
     """
     source = str(a.get("source") or "").strip().lower()
     title = str(a.get("title") or "").strip().lower()
     return "demo" in source or title.startswith("demo:") or title.startswith("tapal demo")
+
+
+DEMO_SOURCE_LABEL = "Demo source"
+
+
+def _source_label(record) -> str:
+    """The source of a record, with synthetic outlets masked out.
+
+    The demo banner says the records are synthetic, so attributing them to
+    a real newsroom ("Herald Goa") would be misleading.  A synthetic record
+    is credited to a neutral "Demo source" instead.
+    """
+    source = str(record.get("source") or "").strip()
+    if not source:
+        return ""
+    if _is_demo_record(record):
+        return DEMO_SOURCE_LABEL
+    return source
+
+
+def _corpus_is_demo(articles) -> bool:
+    """True when the corpus being shown is the synthetic sample.
+
+    The banner follows the data, not the DEMO_MODE flag: a server started
+    with DEMO_MODE=1 but pointed at the live database must not claim its
+    stories are synthetic.
+    """
+    for record in articles:
+        if _is_demo_record(record):
+            return True
+    return False
 
 
 # --------------------------------------------------------------- story card
@@ -1490,7 +1627,7 @@ def _story_card(a) -> None:
         cut = title[:150].rsplit(" ", 1)[0].rstrip(",;:-")
         title = cut + "…"
     hook = _esc(hook_line(a))
-    source = _esc(a.get("source") or "")
+    source = _esc(_source_label(a))
     when = _esc(_relative_time(a.get("published")))
     active = st.session_state.get("selected_article_id") == a.get("id")
     cls = "tp-card active" if active else "tp-card"
@@ -1716,13 +1853,25 @@ def _filtered_snapshot(snapshot: dict, filtered: pd.DataFrame) -> dict:
 
 
 def _group_counts(filtered: pd.DataFrame, column: str) -> list[dict]:
-    """Counts per value of a column, biggest first."""
+    """Counts per value of a column, biggest first.
+
+    The source column is masked for synthetic records, so the Pulse panel
+    never credits a demo story to a real newsroom.
+    """
     counts: Counter = Counter()
     if column in filtered.columns:
         for value in filtered[column].dropna():
             text = str(value).strip()
-            if text:
-                counts[text] += 1
+            if not text:
+                continue
+            if column == "source":
+                # A demo row is not a real outlet; the label is generic.
+                frame = filtered[filtered[column].astype(str).str.strip() == text]
+                if not frame.empty and frame.apply(
+                    lambda row: _is_demo_record(row), axis=1
+                ).any():
+                    text = DEMO_SOURCE_LABEL
+            counts[text] += 1
     return [
         {"taluka": k, "source": k, "category": "other", "count": v}
         for k, v in counts.most_common()
@@ -1871,12 +2020,16 @@ def _render_briefing() -> None:
                 if item.get("is_demo")
                 else ""
             )
+            source = _esc(
+                DEMO_SOURCE_LABEL if item.get("is_demo")
+                else (item.get("source") or "")
+            )
             chunks.append(
                 f'<a class="tp-brief-item" href="{_esc(item["link"])}" '
                 f'target="_blank" rel="noopener noreferrer">'
                 f'<b>{_esc(item["title"])}</b>'
                 + (f'<i>{_esc(item["hook"])}</i>' if item["hook"] else "")
-                + f'<small>{_esc(item["source"])} · {_esc(item["when"])} · '
+                + f'<small>{source} · {_esc(item["when"])} · '
                   f'{place}{demo}</small></a>'
             )
         items = "".join(chunks)
@@ -1939,19 +2092,21 @@ def main() -> None:
         st.session_state["applied_model"] = remembered
 
     recent = get_articles(order_by="published DESC", local_only=True)
-    headlines = [str(t) for t in recent["title"].head(12).tolist()] if not recent.empty else []
-    headline = headlines[0] if headlines else ""
+    recent_articles = recent.head(12).to_dict("records") if not recent.empty else []
+    headline = recent_articles[0]["title"] if recent_articles else ""
 
     _render_header(snapshot, headline)
-    _render_headline_strip(headlines)
+    _render_headline_strip(recent_articles)
     _render_sync_bridge()
 
-    if DEMO_MODE:
+    # The banner follows the data, not the DEMO_MODE flag: a server started
+    # with DEMO_MODE=1 but pointed at the live database must not claim its
+    # stories are synthetic, and a demo database must always say so.
+    if _corpus_is_demo(recent_articles):
         st.markdown(
             '<div class="tp-demo">⚠ Demo data — synthetic records, not live reporting</div>',
             unsafe_allow_html=True,
         )
-
     _render_sidebar(places)
 
     category = st.session_state.category or None

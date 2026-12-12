@@ -104,7 +104,7 @@ def test_the_map_panes_are_pinned_and_sized():
 
 def test_the_bridge_sizes_the_panes_to_the_space_left():
     assert "fitPanes" in BRIDGE
-    assert "innerHeight" in BRIDGE
+    assert "tp-header-h" in BRIDGE
 
 
 def test_the_main_block_container_has_no_bulk_bottom_padding():

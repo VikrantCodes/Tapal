@@ -391,3 +391,45 @@
   activity and sentiment panels, a row-count caption under SQL results, and
   the light palette's duplicated weather/environment colour resolved (with
   a uniqueness test for both palettes). Suite: 373 tests
+
+## The viewport audit
+
+- [x] T235 The map canvas was squeezed into the top half of its pane.
+  Streamlit gives the chart's element container a fixed 450px flex basis
+  (Plotly's default height), so the pane was 906px tall and the chart 450px,
+  with a band of empty canvas below it.  The basis is dropped and the
+  container takes the pane's height
+- [x] T236 `constrain="domain"` on both axes letterboxed the map into a
+  narrow strip.  It is gone; the scale lock (`scaleanchor="x"`) stays, so
+  the shapes are still never distorted
+- [x] T237 The map window framed far more sea than land.  It now follows
+  the shape of the state (Goa is taller than it is wide), so the landmass
+  fills the pane: the land occupies 76% of the pane's height in dark mode
+  and 92% in light
+- [x] T238 Plotly names an unnamed trace "trace N", and that name could
+  leak onto the canvas.  Every trace is now explicitly anonymous and the
+  legend stays off
+- [x] T239 The counters contradicted each other: the header said "100
+  stories" while the feed said "85 dispatches".  The header counts the
+  local stories (the corpus total is in its tooltip) and the strip below
+  only adds a line when a filter actually narrows the list
+- [x] T240 A synthetic record was credited to a real newsroom ("Herald
+  Goa") while the banner said the data was synthetic.  Synthetic sources
+  are masked, and the banner now follows the data instead of the
+  `DEMO_MODE` flag, so a server pointed at the live database never claims
+  its stories are synthetic
+- [x] T241 The popover triggers (theme, settings) were not `st.button`
+  widgets, so the button rule never reached them: white text on a white
+  background, invisible in dark mode.  They are themed now
+- [x] T242 The selectbox and multiselect are rendered with react-aria in
+  this Streamlit version, not baseweb, so the old selector missed them and
+  a white box bled into the dark sidebar.  Both are themed now, as is the
+  sidebar collapse control, which was drawn in Streamlit's own dark text
+  colour on the dark sidebar
+- [x] T243 The deployment controls are hidden by container and by every
+  known variant, not one guessed test id
+- [x] T244 The search placeholder was clipped mid-word in a narrow
+  sidebar; it is "Search headlines…" now, with the "/" hint in the help
+- [x] T245 The README screenshots are captured in both themes again, and
+  the capture script switches the theme through the dashboard's own
+  popover.  Suite: 381 tests

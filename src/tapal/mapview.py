@@ -58,7 +58,10 @@ KEY_TOWNS: dict[str, tuple[float, float]] = {
 }
 
 # The window the map frames: Goa plus the neighbouring land around it.
-MAP_BOUNDS = {"lon_min": 73.35, "lon_max": 75.05, "lat_min": 14.35, "lat_max": 15.95}
+# The window is deliberately close to the shape of the state - Goa is taller
+# than it is wide - so the landmass fills the pane instead of floating in a
+# wide band of empty sea.
+MAP_BOUNDS = {"lon_min": 73.50, "lon_max": 74.80, "lat_min": 14.70, "lat_max": 15.95}
 
 EXTRUSION_SLICES = 9
 EXTRUSION_DROP = 0.0075
@@ -305,16 +308,16 @@ def _place_labels(
 
 
 def _spread_pins(
-    points: list[tuple[float, float]], min_sep: float = 0.04, max_shift: float = 0.030
+    points: list[tuple[float, float]], min_sep: float = 0.055, max_shift: float = 0.040
 ) -> list[tuple[float, float]]:
     """Push coincident pins apart ("spiderfy") so none hides another.
 
-    Colva and Margao sit a few kilometres apart and their markers overlap at
-    the default zoom.  Each close pair is separated symmetrically along the
+    Dense coastal clusters (Bambolim, Panaji, Margao) need more separation
+    at default zoom.  Each close pair is separated symmetrically along the
     line between them, by at most ``max_shift``.
     """
     moved = [list(p) for p in points]
-    for _ in range(3):
+    for _ in range(5):  # More iterations for better convergence
         changed = False
         for i in range(len(moved)):
             for j in range(i + 1, len(moved)):
@@ -575,14 +578,13 @@ def goa_map_figure(
     # apart so every pin stays visible and clickable.
     spread = [list(p) for p in _spread_pins(raw_points)]
     # Deterministic jitter per locality to avoid exact marker overlap.
-    # The offset is based on a SHA-1 hash of the locality name and is small
-    # enough that it does not displace pins beyond the spread separation.
+    # The offset is based on a SHA-1 hash of the locality name.
     locality_names = [n for n, c in place_counts.items() if c > 0]
     for i, name in enumerate(locality_names):
         if i >= len(spread):
             break
         h = hashlib.sha1(name.encode()).digest()
-        off = ((h[0] << 8 | h[1]) / 65536 - 0.5) * 0.008
+        off = ((h[0] << 8 | h[1]) / 65536 - 0.5) * 0.012
         spread[i][0] += off
         spread[i][1] += off
 
@@ -788,7 +790,8 @@ def goa_map_figure(
         }
 
     layout = dict(
-        margin=dict(l=0, r=0, t=4, b=4),
+        autosize=True,
+        margin=dict(l=0, r=0, t=0, b=0),
         showlegend=False,
         plot_bgcolor=theme.sea,
         paper_bgcolor=theme.sea,
@@ -826,6 +829,15 @@ def goa_map_figure(
     }
 
     fig.update_layout(**layout)
+
+    # Plotly names an unnamed trace "trace N", and that name can leak into
+    # the canvas as a raw label.  Every trace here is anonymous, so the
+    # names are blanked and the legend stays off.
+    for trace in fig.data:
+        if not trace.name:
+            trace.name = ""
+        trace.showlegend = False
+
     return fig
 
 

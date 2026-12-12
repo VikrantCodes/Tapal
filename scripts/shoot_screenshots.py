@@ -39,6 +39,19 @@ def open_tab(page, label: str) -> bool:
         return False
 
 
+def set_theme(page, theme: str) -> bool:
+    """Switch the dashboard to a theme through its own popover."""
+    try:
+        page.locator(".st-key-tp_theme_popover button").first.click()
+        settle(page, 1.5)
+        page.locator(f".st-key-tp_theme_{theme} button").first.click()
+        settle(page, 4.0)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        print(f"  (theme {theme!r} not switched: {str(exc).splitlines()[0]})")
+        return False
+
+
 def pick_category(page, name: str = "Crime") -> bool:
     """Select one value in the first sidebar multiselect.
 
@@ -73,6 +86,11 @@ def main() -> int:
         page.goto(base, wait_until="networkidle", timeout=90_000)
         settle(page, 7.0)
 
+        # The dark theme is the default look of the dashboard.
+        if set_theme(page, "Dark"):
+            page.reload(wait_until="networkidle")
+            settle(page, 6.0)
+
         # 1. Map tab, all categories, nothing selected.
         shot(page, out, "map_all.png")
 
@@ -96,6 +114,18 @@ def main() -> int:
                 shot(page, out, "ui_state.png")
             except Exception as exc:  # noqa: BLE001
                 print(f"  (locality selection skipped: {str(exc).splitlines()[0]})")
+
+        # 6. The same views in light mode, so the README shows both palettes.
+        if set_theme(page, "Light"):
+            page.reload(wait_until="networkidle")
+            settle(page, 6.0)
+            shot(page, out, "map_all_light.png")
+            try:
+                page.get_by_role("button", name="Show on map").first.click()
+                settle(page, 5.0)
+                shot(page, out, "ui_state_light.png")
+            except Exception as exc:  # noqa: BLE001
+                print(f"  (light selection skipped: {str(exc).splitlines()[0]})")
 
         browser.close()
     print("done")

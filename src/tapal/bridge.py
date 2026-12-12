@@ -413,6 +413,15 @@ TEMPLATE = r"""
     if (pulseOn) return;
     pulseOn = true;
     pulseGeneration += 1;
+    // Make the pulse trace visible
+    plots().forEach(function (plot) {
+      const meta = (plot.layout && plot.layout.meta) || {};
+      const trace = meta.pulse_trace;
+      if (trace === undefined || trace === null) return;
+      try {
+        parentWin.Plotly.restyle(plot, {visible: true}, [trace]);
+      } catch (e) { /* ignore */ }
+    });
     pulseTick(pulseGeneration, performance.now());
   }
 
@@ -423,15 +432,13 @@ TEMPLATE = r"""
       parentWin.clearTimeout(pulseTimer);
       pulseTimer = null;
     }
+    // Hide the pulse trace
     plots().forEach(function (plot) {
       const meta = (plot.layout && plot.layout.meta) || {};
       const trace = meta.pulse_trace;
       if (trace === undefined || trace === null) return;
       try {
-        parentWin.Plotly.restyle(plot, {
-          "marker.color": "rgba(0,0,0,0)",
-          "marker.line.color": "rgba(0,0,0,0)"
-        }, [trace]);
+        parentWin.Plotly.restyle(plot, {visible: false}, [trace]);
       } catch (e) { /* ignore */ }
     });
   }
@@ -451,16 +458,17 @@ TEMPLATE = r"""
   // ---- fit the panes to the viewport ----------------------------
   // The panes are the height of the space left below the header, so the
   // dashboard itself never scrolls: only the dispatch list does.
+  // We set a CSS variable on :root so the panes size themselves via CSS.
   function fitPanes() {
     const pane = parentDoc.querySelector(".st-key-tp_map_pane");
     const feed = parentDoc.querySelector(".st-key-tp_feed_pane");
     if (!pane || !feed) return;
     const top = pane.getBoundingClientRect().top;
     if (top <= 0) return;
-    const height = Math.max(320, Math.round(parentWin.innerHeight - top - 10));
-    if (pane.offsetHeight === height && feed.offsetHeight === height) return;
-    pane.style.height = height + "px";
-    feed.style.height = height + "px";
+    // Set CSS variable for header height so CSS calc() works.
+    // Use Math.round to avoid sub-pixel issues.
+    const headerH = Math.round(top);
+    parentDoc.documentElement.style.setProperty("--tp-header-h", headerH + "px");
   }
 
   // ---- name the dropdowns --------------------------------------
@@ -550,6 +558,12 @@ TEMPLATE = r"""
     } else if (!wanted && pulsePrimed) {
       pulsePrimed = false;
       stopPulse();
+    }
+    // Ensure button state matches actual pulse state
+    const currentlyOn = pulseOn;
+    if (button.getAttribute("data-state") === "on" !== currentlyOn) {
+      button.setAttribute("data-state", currentlyOn ? "on" : "off");
+      button.textContent = currentlyOn ? "Pulse: Off" : "Pulse: On";
     }
   }
 
@@ -647,6 +661,29 @@ TEMPLATE = r"""
     else if (action === "pulse") togglePulse(target);
   }
 
+  function onMarqueeClick(event) {
+    const target = event.target;
+    if (!target || !target.getAttribute) return;
+    const link = target.closest ? target.closest(".tp-marquee-item") : null;
+    if (!link) return;
+    const articleId = link.getAttribute("data-article-id");
+    if (!articleId) return;
+    // Find the story card and click its "Show on map" button or "Read story" button.
+    const card = parentDoc.querySelector(`[data-article="${articleId}"]`);
+    if (card) {
+      const mapBtn = card.querySelector('[data-mapctl="show-map"]') ||
+                     card.querySelector('button[key^="map_"]');
+      if (mapBtn) {
+        mapBtn.click();
+      } else {
+        // Fallback: scroll the card into view and highlight it.
+        card.scrollIntoView({behavior: "smooth", block: "center"});
+        emphasise(card.getAttribute("data-locality"));
+      }
+    }
+    event.preventDefault();
+  }
+
   // A theme choice re-opens the popover after the re-run, which leaves it
   // hanging open.  Close it once the choice has been applied.
   function onThemeChoice(event) {
@@ -668,6 +705,7 @@ TEMPLATE = r"""
   parentDoc.addEventListener("mouseover", onMouseOver, true);
   parentDoc.addEventListener("mouseout", onMouseOut, true);
   parentDoc.addEventListener("click", onMapControlClick);
+  parentDoc.addEventListener("click", onMarqueeClick);
 
   function dispose() {
     parentDoc.removeEventListener("click", onThemeChoice);

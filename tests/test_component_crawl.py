@@ -232,6 +232,90 @@ def test_a_zero_row_answer_says_why():
     assert "No results — no local stories match that query." in APP
 
 
+# ------------------------------------------------------------------ the map
+
+
+def test_the_map_pane_is_filled_by_the_chart():
+    """The chart must not sit in the top half of the pane.
+
+    Streamlit gives the chart's element container a fixed 450px flex basis
+    (Plotly's default height), which left the map in the top half of the
+    pane with a band of empty canvas below it.
+    """
+    assert '[data-testid="stElementContainer"]' in APP
+    assert "flex: 0 0 auto !important" in APP
+    assert "height: var(--tp-map-h) !important" in APP
+
+
+def test_the_map_axes_are_not_letterboxed():
+    """constrain="domain" shrank the plot into a narrow strip."""
+    source = (ROOT / "src" / "tapal" / "mapview.py").read_text()
+    assert 'constrain="domain"' not in source
+    # The scale lock stays, so the shapes are never distorted.
+    assert 'scaleanchor="x"' in source
+
+
+def test_no_trace_carries_an_automatic_name():
+    """Plotly names an unnamed trace "trace N", which leaked onto the canvas."""
+    source = (ROOT / "src" / "tapal" / "mapview.py").read_text()
+    assert "trace.name = \"\"" in source
+    assert "trace.showlegend = False" in source
+
+
+# ------------------------------------------------------------- demo records
+
+
+def test_a_synthetic_record_never_credits_a_real_outlet():
+    """The banner says the records are synthetic; the source must agree."""
+    from tapal.app import DEMO_SOURCE_LABEL, _source_label
+
+    demo = {"source": "Herald Goa", "title": "Demo: invented story"}
+    assert _source_label(demo) == DEMO_SOURCE_LABEL
+    live = {"source": "Herald Goa", "title": "A real story"}
+    assert _source_label(live) == "Herald Goa"
+
+
+def test_the_demo_banner_follows_the_data_not_the_flag():
+    """DEMO_MODE=1 pointed at the live database must not claim to be demo."""
+    from tapal.app import _corpus_is_demo
+
+    assert _corpus_is_demo([{"source": "Tapal Demo", "title": "Demo: x"}]) is True
+    assert _corpus_is_demo([{"source": "Herald Goa", "title": "Real story"}]) is False
+    assert _corpus_is_demo([]) is False
+
+
+# ------------------------------------------------------------------ counters
+
+
+def test_the_counters_do_not_contradict_each_other():
+    """The header counts local stories; the feed counts the same set."""
+    source = APP[APP.index("def _render_header("):]
+    source = source[: source.index("def _render_corpus_metrics")]
+    assert "local stories" in source
+    assert 'title="Corpus:' in source
+    # The strip below only adds a line when a filter actually narrows.
+    chips = APP[APP.index("def _render_filter_chips("):]
+    chips = chips[: chips.index("def _render_sidebar(")]
+    assert "if not narrowing:" in chips
+    assert "Showing <b>" in chips
+
+
+# ------------------------------------------------------------ dark controls
+
+
+def test_the_popover_and_selectbox_are_themed_in_dark_mode():
+    """They are not st.button widgets, so the button rule never reached them."""
+    assert "[data-testid=\"stPopoverButton\"]" in APP
+    assert ".react-aria-ComboBox > div" in APP
+    assert "[data-testid=\"stSidebarCollapseButton\"]" in APP
+
+
+def test_the_deploy_control_is_hidden():
+    assert "stAppDeployButton" in APP
+    assert "stToolbarDeployButton" in APP
+    assert 'a[href*="streamlit.app"]' in APP
+
+
 def test_mid_word_snippets_are_trimmed_on_repair(tmp_path):
     """Snippets hard-cut at the old 300 cap lose their partial final word."""
     from tapal.store import clean_and_store, get_articles, repair_snippets

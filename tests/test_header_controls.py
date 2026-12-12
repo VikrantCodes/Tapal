@@ -250,7 +250,7 @@ def test_scroll_containment_is_wired():
     """
     assert "tp_map_pane" in SOURCE
     assert "tp_feed_pane" in SOURCE
-    assert "calc(100vh - 248px)" in SOURCE
+    assert "--tp-header-h" in SOURCE
     assert "overflow-y: auto" in SOURCE
     # The pane is a flex item, so the flex algorithm would grow it back to
     # its content and the page would scroll again.

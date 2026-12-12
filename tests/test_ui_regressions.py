@@ -47,7 +47,7 @@ def test_the_map_pane_is_the_height_of_the_viewport():
     Both panes are exactly the viewport height, so the page does not scroll
     in the map view at all.
     """
-    assert "calc(100vh - 248px)" in APP
+    assert "--tp-header-h" in APP
     assert "flex: 0 0 auto !important" in APP
     assert "overflow-y: auto" in APP
 

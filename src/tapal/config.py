@@ -84,17 +84,28 @@ GOA_TALUKAS = os.path.join(DATA_DIR, "goa_talukas.geojson")
 # Maharashtra and Karnataka, clipped to a window around Goa: map context only.
 GOA_CONTEXT_STATES = os.path.join(DATA_DIR, "goa_context_states.geojson")
 PLACES_PATH = os.path.join(DATA_DIR, "places.json")
-def db_path() -> str:
-    return os.environ.get("DB_PATH", os.path.join(BASE_DIR, ".cache", "tapal.db"))
-
-
-def chroma_dir() -> str:
-    return os.environ.get("CHROMA_DIR", os.path.join(BASE_DIR, ".cache", "chroma"))
-
 
 DEMO_MODE = os.getenv("DEMO_MODE") == "1"
 DEMO_DB = os.getenv("DEMO_DB", os.path.join(BASE_DIR, ".cache", "demo.db"))
 DEMO_SAMPLE = os.path.join(DATA_DIR, "sample_articles.csv")
+
+
+def db_path() -> str:
+    """Return the active database path.
+
+    When DEMO_MODE=1, the demo database is used so that demo data never
+    mixes with live scraped data.  An explicit DB_PATH env var always wins.
+    """
+    explicit = os.environ.get("DB_PATH")
+    if explicit:
+        return explicit
+    if DEMO_MODE:
+        return DEMO_DB
+    return os.path.join(BASE_DIR, ".cache", "tapal.db")
+
+
+def chroma_dir() -> str:
+    return os.environ.get("CHROMA_DIR", os.path.join(BASE_DIR, ".cache", "chroma"))
 
 # --- Categories ------------------------------------------------------------
 CATEGORIES = [
