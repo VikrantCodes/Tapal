@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 import re
+import hashlib
 from typing import Any
 
 import plotly.graph_objects as go
@@ -304,7 +305,7 @@ def _place_labels(
 
 
 def _spread_pins(
-    points: list[tuple[float, float]], min_sep: float = 0.026, max_shift: float = 0.030
+    points: list[tuple[float, float]], min_sep: float = 0.04, max_shift: float = 0.030
 ) -> list[tuple[float, float]]:
     """Push coincident pins apart ("spiderfy") so none hides another.
 
@@ -572,7 +573,18 @@ def goa_map_figure(
     # Neighbouring towns (Colva and Margao, Panaji and Taleigao) sit within
     # a few kilometres of each other and their markers overlap.  Spread them
     # apart so every pin stays visible and clickable.
-    spread = _spread_pins(raw_points)
+    spread = [list(p) for p in _spread_pins(raw_points)]
+    # Deterministic jitter per locality to avoid exact marker overlap.
+    # The offset is based on a SHA-1 hash of the locality name and is small
+    # enough that it does not displace pins beyond the spread separation.
+    locality_names = [n for n, c in place_counts.items() if c > 0]
+    for i, name in enumerate(locality_names):
+        if i >= len(spread):
+            break
+        h = hashlib.sha1(name.encode()).digest()
+        off = ((h[0] << 8 | h[1]) / 65536 - 0.5) * 0.008
+        spread[i][0] += off
+        spread[i][1] += off
 
     for (name, count), (x, y) in zip(
         [(n, c) for n, c in place_counts.items() if c > 0], spread
@@ -776,10 +788,8 @@ def goa_map_figure(
         }
 
     layout = dict(
-        width=880,
-        height=660,
-        showlegend=False,
         margin=dict(l=0, r=0, t=4, b=4),
+        showlegend=False,
         plot_bgcolor=theme.sea,
         paper_bgcolor=theme.sea,
         font=dict(color=theme.text),
@@ -800,7 +810,6 @@ def goa_map_figure(
             scaleanchor="x",
             fixedrange=False,
         ),
-        transition=dict(duration=650, easing="cubic-in-out"),
         dragmode="pan",
         uirevision=f"tapal-{selected_locality or 'state'}-{theme.name}",
     )

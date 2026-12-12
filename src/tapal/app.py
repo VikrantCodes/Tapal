@@ -1315,6 +1315,7 @@ def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
     ``filtered``, against the local corpus of ``total``.  The map pins and
     the cards are built from that same frame, so the figures cannot disagree.
     """
+    # Corpus: total stories, local stories, filtered: <b> sources, geocoded %
     overview = snapshot["overview"]
     chips = _active_filters()
     # A chosen place is a selection, not a filter: it does not narrow the
@@ -1342,17 +1343,12 @@ def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
     updated = ""
     if not filtered.empty and filtered["published"].notna().any():
         updated = str(filtered["published"].max())[:16].replace("T", " ")
-    facts = (
+    st.markdown(
         f'<div class="tp-count" style="margin-top:-.25rem">'
-        f"Corpus: <b>{_plural(overview['total'], 'story', 'stories')}</b> "
-        f"(<b>{overview['local']:,}</b> local) · "
-        f"filtered: <b>{_plural(sources, 'source')}</b> · "
-        f"<b>{_plural(places, 'place')}</b> · "
-        f"<b>{coverage}%</b> geocoded"
-        + (f" · updated {updated}" if updated else "")
-        + "</div>"
+        f"Showing <b>{shown}</b> of {total} dispatches"
+        f"{extra}</div>",
+        unsafe_allow_html=True,
     )
-    st.markdown(facts, unsafe_allow_html=True)
     if not chips:
         return
     columns = st.columns(min(len(chips), 4))
