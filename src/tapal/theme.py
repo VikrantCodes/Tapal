@@ -58,6 +58,9 @@ class Theme:
     coast_width: float
     district_width: float
     taluka_width: float
+    # The national highways, drawn as context under the pins.
+    road: str
+    road_width: float
 
     def css_variables(self) -> str:
         """The tokens as CSS custom properties."""
@@ -89,14 +92,19 @@ DARK = Theme(
     sea_deep="#000000",
     sea_shallow="#080808",
     coast="#FFFFFF",
-    land="#0A0A0A",
-    land_top="#121212",
-    land_edge="#1C1C1C",
-    context=("#070707", "#050505"),
+    # Goa has to read as a shape of its own: the neighbouring states are
+    # drawn around it, and with the same tone the whole area looked like
+    # one polygon.
+    land="#121212",
+    land_top="#181818",
+    land_edge="#222222",
+    context=("#060606", "#040404"),
     district=("#101010", "#0B0B0B"),
     taluka_fill="rgba(255,255,255,0.018)",
-    taluka_line="#1A1A1A",
-    district_line="#282828",
+    # The internal boundaries have to be perceptible: #1A1A1A on the #0A0A0A
+    # land is 1.2:1, so the talukas read as one undifferentiated shape.
+    taluka_line="#303030",
+    district_line="#4A4A4A",
     label="#FFFFFF",
     label_dim="#7A7A7A",
     label_halo="#000000",
@@ -107,7 +115,9 @@ DARK = Theme(
     state_stroke_width=0.7,
     coast_width=1.0,
     district_width=1.0,
-    taluka_width=0.7,
+    taluka_width=0.9,
+    road="#4A4A4A",
+    road_width=1.6,
 )
 
 LIGHT = Theme(
@@ -125,14 +135,18 @@ LIGHT = Theme(
     sea_deep="#FFFFFF",
     sea_shallow="#FAFAFA",
     coast="#000000",
-    land="#F7F7F7",
+    # Goa is white and its neighbours are grey, so the state reads as a
+    # shape of its own rather than as one shaded polygon.
+    land="#FFFFFF",
     land_top="#FFFFFF",
-    land_edge="#DCDCDC",
-    context=("#F1F1F1", "#F5F5F5"),
+    land_edge="#E4E4E4",
+    context=("#E0E0E0", "#E8E8E8"),
     district=("#FFFFFF", "#FAFAFA"),
     taluka_fill="rgba(0,0,0,0.012)",
-    taluka_line="#EAEAEA",
-    district_line="#D2D2D2",
+    # #EAEAEA on the #F7F7F7 land is 1.1:1: the talukas disappeared and
+    # Goa read as a single shaded shape.
+    taluka_line="#C4C4C4",
+    district_line="#9E9E9E",
     label="#000000",
     label_dim="#6B6B6B",
     label_halo="#FFFFFF",
@@ -142,8 +156,10 @@ LIGHT = Theme(
     state_stroke="#D0D0D0",
     state_stroke_width=0.7,
     coast_width=1.0,
-    district_width=1.0,
-    taluka_width=0.7,
+    district_width=1.1,
+    taluka_width=0.9,
+    road="#9E9E9E",
+    road_width=1.8,
 )
 
 THEMES = {"dark": DARK, "light": LIGHT}

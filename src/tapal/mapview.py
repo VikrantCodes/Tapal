@@ -33,6 +33,7 @@ from tapal.config import category_colours
 from tapal.geo import (
     load_context_states,
     load_districts,
+    load_highways,
     load_state,
     load_talukas,
     project,
@@ -307,6 +308,44 @@ def _place_labels(
     return placed
 
 
+def _esc_road(name: str) -> str:
+    """A highway name, safe to put in a hover template."""
+    import html as _html
+
+    return _html.escape(str(name or ""))
+
+
+def _context_label_point(
+    rings: list[tuple[list[float], list[float]]],
+    avoid_x: float,
+    avoid_y: float,
+) -> tuple[float | None, float | None]:
+    """Where to name a neighbouring state.
+
+    The point of its outline that is furthest from the centre of Goa: the
+    label then sits well outside the state, where nothing else is drawn.
+    """
+    best = None
+    best_distance = -1.0
+    for xs, ys in rings:
+        for x, y in zip(xs, ys):
+            distance = math.hypot(x - avoid_x, y - avoid_y)
+            if distance > best_distance:
+                best_distance = distance
+                best = (x, y)
+    if best is None:
+        return None, None
+    # Pull it a little towards the polygon, so the name sits on the land
+    # rather than exactly on its edge.
+    x, y = best
+    centre_x = sum(sum(xs) / len(xs) for xs, _ in rings) / max(1, len(rings))
+    centre_y = sum(sum(ys) / len(ys) for _, ys in rings) / max(1, len(rings))
+    return (
+        x + (centre_x - x) * 0.12,
+        y + (centre_y - y) * 0.12,
+    )
+
+
 def _pin_size(count: int, max_count: int, selected: bool = False) -> float:
     """The diameter of a pin, in pixels.
 
@@ -416,6 +455,7 @@ def goa_map_figure(
     district_feats = load_districts()
     taluka_feats = load_talukas()
     context_feats = load_context_states()
+    highway_feats = load_highways()
 
     state_pr = projected_rings(state_feats)
     all_x = [v for xs, _ in state_pr for v in xs]
@@ -461,11 +501,16 @@ def goa_map_figure(
                 hoverinfo="skip", showlegend=False,
             ))
 
+    # The centre of the state: the neighbouring states are named at the
+    # point furthest from it, so their labels never sit on Goa.
+    state_cx, state_cy = project(74.05, 15.40)
+
     for index, feature in enumerate(context_feats):
         props = feature.get("properties", {})
         name = props.get("name") or props.get("STNAME") or "neighbour"
         fill = theme.context[index % len(theme.context)]
-        for xs, ys in projected_rings([feature], tol=0.0004):
+        rings = projected_rings([feature], tol=0.0004)
+        for xs, ys in rings:
             fig.add_trace(go.Scatter(
                 x=xs, y=ys, mode="lines", fill="toself",
                 fillcolor=fill,
@@ -473,6 +518,21 @@ def goa_map_figure(
                 hovertemplate=f"<b>{name}</b><br>Neighbouring state<extra></extra>",
                 showlegend=False,
             ))
+        # The neighbouring states were drawn but never named, so the land
+        # around Goa read as anonymous.  The label goes on the point of the
+        # neighbour that is furthest from Goa, so it never sits on top of
+        # the state or on a district label.
+        if rings:
+            lx, ly = _context_label_point(rings, state_cx, state_cy)
+            if lx is not None:
+                fig.add_trace(go.Scatter(
+                    x=[lx], y=[ly], mode="text",
+                    text=[name.upper()],
+                    textposition="middle center",
+                    textfont=dict(color=theme.label_dim, size=11),
+                    hoverinfo="skip", showlegend=False,
+                    meta={"lod": LOD_STATE},
+                ))
 
     # ------------------------------------------------- 3. Goa landmass
     state_rings = projected_rings(state_feats)
@@ -564,6 +624,26 @@ def goa_map_figure(
             taluka_x.append(lon * cos_lat)
             taluka_y.append(lat)
             taluka_text.append(name)
+
+    # ------------------------------------------------------- 5b. highways
+    # The national highways through Goa.  They are context, not data: a
+    # thin line, so they give the map its roads without competing with
+    # the story pins.
+    for feature in highway_feats:
+        props = feature.get("properties", {})
+        name = str(props.get("name") or "").strip()
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        if not coords:
+            continue
+        xs = [float(point[0]) * cos_lat for point in coords]
+        ys = [float(point[1]) for point in coords]
+        fig.add_trace(go.Scatter(
+            x=xs, y=ys, mode="lines",
+            line=dict(color=theme.road, width=theme.road_width),
+            customdata=[[name]],
+            hovertemplate=f"<b>{_esc_road(name)}</b><br>National highway<extra></extra>",
+            showlegend=False,
+        ))
 
     # ------------------------------------------------------------- 6. coast
     for xs, ys in state_rings:
@@ -676,7 +756,6 @@ def goa_map_figure(
     }
 
     # The state itself.
-    state_cx, state_cy = project(74.05, 15.40)
     levels[LOD_STATE].append((state_cx, state_cy, "GOA", 0))
 
     for i, name in enumerate(district_text):

@@ -475,3 +475,45 @@
 - [x] T258 Regression tests for the control border, the legend placement,
   the disclaimer, the ticker, the provider status, the timestamp parsing,
   the excerpt marking and the pin separation.  Suite: 390 tests
+
+## The map and the sidebar, again
+
+- [x] T259 The internal boundaries were invisible: the taluka line was
+  #1A1A1A on the #0A0A0A land (1.2:1) and #EAEAEA on #F7F7F7 (1.1:1), so
+  Goa read as one shaded shape.  The talukas and the districts now have
+  their own, perceptible strokes
+- [x] T260 Maharashtra and Karnataka were drawn but never named.  Each
+  neighbouring state is now labelled at the point of its outline furthest
+  from Goa, so the name never lands on the state or on a district
+- [x] T261 The pulse button read the same whether it was on or off.  It
+  now has an active state, and `aria-pressed` follows it
+- [x] T262 A dropdown could be opened but not closed by clicking it:
+  react-aria keeps the listbox open.  The state is read on pointerdown,
+  before react-aria opens it, and the second click closes it
+- [x] T263 A synthetic headline pointed at `example.in`, which does not
+  resolve, so clicking it left the dashboard for a dead page.  It is
+  marked now and selects the dispatch instead; a real headline still
+  opens the source
+- [x] T264 The two actions under every card were 40px high, which made
+  the feed twice as long as it needed to be.  They are 30px now
+- [x] T265 The sidebar overflowed by 23px, so the key and the disclaimer
+  sat below the frame.  Streamlit's bottom padding and the widget gap
+  are trimmed, and the fine print is shorter: the sidebar fits without
+  scrolling
+- [x] T266 A health check used the generation timeout (120s) and probed
+  all three providers on every render, so an unreachable server held the
+  page for two minutes.  It now fails in three seconds, checks only the
+  active provider, and is cached for fifteen seconds
+- [x] T267 Regression tests for the boundary contrast, the neighbouring
+  state labels, the toggle state, the dropdown, the health check and the
+  compact actions.  Suite: 396 tests
+- [x] T268 Goa and the land around it were within 3/255 of each other, so
+  the whole area read as one shaded polygon.  Goa is now a shape of its
+  own: its land is lighter than its neighbours' in both themes, and the
+  coast is a visible hairline
+- [x] T269 The map had no roads at all.  The national highways through Goa
+  are now a layer of their own: the public line data is clipped to the
+  map window and simplified into `data/goa_highways.geojson` (16 roads,
+  5 KB), drawn under the pins with the road name on hover
+- [x] T270 Regression tests for the highway layer and for the contrast
+  between Goa and its neighbours.  Suite: 398 tests

@@ -16,6 +16,7 @@ from tapal.config import (
     GOA_CENTER_LAT,
     GOA_CONTEXT_STATES,
     GOA_DISTRICTS,
+    GOA_HIGHWAYS,
     GOA_STATE,
     GOA_TALUKAS,
 )
@@ -38,6 +39,18 @@ def load_context_states() -> list[dict[str, Any]]:
     if not os.path.exists(GOA_CONTEXT_STATES):
         return []
     with open(GOA_CONTEXT_STATES, encoding="utf-8") as fh:
+        return json.load(fh).get("features", [])
+
+
+def load_highways() -> list[dict[str, Any]]:
+    """Load the national highways through Goa (map context, optional).
+
+    The file is optional: when it is missing the map simply draws without
+    the roads, so a fresh clone without the highway data still renders.
+    """
+    if not os.path.exists(GOA_HIGHWAYS):
+        return []
+    with open(GOA_HIGHWAYS, encoding="utf-8") as fh:
         return json.load(fh).get("features", [])
 
 

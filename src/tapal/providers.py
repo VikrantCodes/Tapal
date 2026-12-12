@@ -33,6 +33,7 @@ from typing import Any
 import requests
 
 from tapal.config import (
+    HEALTH_TIMEOUT,
     LLM_TIMEOUT,
     MODEL_API_KEY,
     MODEL_BASE_URL,
@@ -357,7 +358,10 @@ class OpenAICompatibleProvider(Provider):
     def list_models(self) -> list[str]:
         client = self._get_client()
         try:
-            listing = client.models.list()
+            # A health check must fail fast: the client is built with the
+            # generation timeout (120s by default), so an unreachable
+            # server would hold the whole page for two minutes.
+            listing = client.with_options(timeout=HEALTH_TIMEOUT).models.list()
         except Exception as exc:  # noqa: BLE001
             raise ProviderError(
                 f"Could not list models at {self.base_url}. Is the server running? ({exc})"
@@ -488,7 +492,8 @@ class OllamaProvider(Provider):
     def list_models(self) -> list[str]:
         try:
             response = requests.get(
-                f"{self.base_url.rstrip('/')}{_OLLAMA_NATIVE_MODELS}", timeout=10
+                f"{self.base_url.rstrip('/')}{_OLLAMA_NATIVE_MODELS}",
+                timeout=HEALTH_TIMEOUT,
             )
             response.raise_for_status()
             payload = response.json()
@@ -690,6 +695,11 @@ def _env(name: str, fallback: str = "") -> str:
 # switch provider without editing .env or restarting.
 _ACTIVE_PROVIDER: str = ""
 
+# Health checks are cached for a short while, so a rerun of the dashboard
+# does not probe the server again (and wait for the timeout again).
+HEALTH_CACHE_TTL = 15.0
+_HEALTH_CACHE: dict[str, tuple[Health, float]] = {}
+
 
 def set_active_provider(name: str | None) -> None:
     """Set the provider to use for the current process."""
@@ -811,12 +821,32 @@ def get_provider(name: str | None = None, model: str | None = None) -> Provider:
 
 
 def provider_health(name: str | None = None) -> Health:
-    """Health check for one provider (the configured one by default)."""
+    """Health check for one provider (the configured one by default).
+
+    The result is cached for a short while: the dashboard re-renders on
+    every interaction, and probing the server each time would make the
+    page slow and, when the server is down, repeatedly wait for the
+    timeout.
+    """
+    key = name or active_provider_name()
+    cached, checked_at = _HEALTH_CACHE.get(key, (None, 0.0))
+    now = time.monotonic()
+    if cached is not None and now - checked_at < HEALTH_CACHE_TTL:
+        return cached
     try:
         provider = get_provider(name)
     except ProviderError as exc:
-        return Health(name or MODEL_PROVIDER, MODEL_BASE_URL, False, "configuration error", error=str(exc))
-    return provider.health()
+        health = Health(name or MODEL_PROVIDER, MODEL_BASE_URL, False,
+                        "configuration error", error=str(exc))
+    else:
+        health = provider.health()
+    _HEALTH_CACHE[key] = (health, now)
+    return health
+
+
+def clear_health_cache() -> None:
+    """Forget the cached health checks (after a provider or endpoint change)."""
+    _HEALTH_CACHE.clear()
 
 
 def all_provider_health() -> list[Health]:

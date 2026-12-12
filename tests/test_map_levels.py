@@ -82,7 +82,11 @@ def test_every_level_is_present_in_the_figure():
 
 def test_the_state_level_names_goa():
     levels = _levels(_figure())
-    assert levels[LOD_STATE] == ["GOA"]
+    # The state level is always visible, so it also names the neighbouring
+    # states: without that they were anonymous land around Goa.
+    assert "GOA" in levels[LOD_STATE]
+    assert any("MAHARASHTRA" in name for name in levels[LOD_STATE])
+    assert any("KARNATAKA" in name for name in levels[LOD_STATE])
 
 
 def test_the_district_level_names_both_districts():

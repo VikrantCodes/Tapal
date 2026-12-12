@@ -459,7 +459,11 @@ TEMPLATE = r"""
     } else {
       startPulse();
     }
-    button.setAttribute("data-state", currentlyOn ? "off" : "on");
+    const next = currentlyOn ? "off" : "on";
+    button.setAttribute("data-state", next);
+    // The pressed state is what a screen reader announces, so it has to
+    // follow the label.
+    button.setAttribute("aria-pressed", next === "on" ? "true" : "false");
     button.textContent = currentlyOn ? "Pulse: Off" : "Pulse: On";
   }
 
@@ -494,6 +498,50 @@ TEMPLATE = r"""
         button.setAttribute("aria-label", "Open " + name);
       }
     });
+  }
+
+  // ---- close an open dropdown on a second click -------------------
+  // react-aria keeps the listbox open when the field is clicked again, so
+  // a dropdown could be opened but not closed by clicking it.  Escape
+  // worked, but the click-to-close behaviour is what a user expects.
+  //
+  // The state has to be read BEFORE the click: by the time the click
+  // reaches the document, react-aria has already opened the listbox, and
+  // closing it then would stop the dropdown from opening at all.
+  let dropdownWasOpen = false;
+  function rememberDropdownState(event) {
+    const target = event.target;
+    if (!target || !target.closest) {
+      dropdownWasOpen = false;
+      return;
+    }
+    const host = target.closest(
+      '[data-testid="stSelectbox"], [data-testid="stMultiSelect"]'
+    );
+    const field = host && host.querySelector('[role="combobox"]');
+    dropdownWasOpen = !!field && field.getAttribute("aria-expanded") === "true";
+  }
+
+  function onDropdownClick(event) {
+    if (!dropdownWasOpen) return;
+    const target = event.target;
+    if (!target || !target.closest) return;
+    // A click on an option belongs to react-aria; leave it alone.
+    if (target.closest('[role="listbox"], [role="option"]')) return;
+    const host = target.closest(
+      '[data-testid="stSelectbox"], [data-testid="stMultiSelect"]'
+    );
+    if (!host) return;
+    const field = host.querySelector('[role="combobox"]');
+    if (!field || field.getAttribute("aria-expanded") !== "true") return;
+    // The listbox is open: close it the way react-aria expects.
+    const input = host.querySelector("input");
+    if (input) {
+      input.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true
+      }));
+      input.blur();
+    }
   }
 
   // ---- name the landmarks --------------------------------------
@@ -676,10 +724,14 @@ TEMPLATE = r"""
     if (!link) return;
     const articleId = link.getAttribute("data-article-id");
     if (!articleId) return;
+    // A synthetic headline points at a placeholder host that does not
+    // resolve: opening it would leave the dashboard for a dead page.  It
+    // selects the dispatch instead.
+    const synthetic = link.getAttribute("data-demo") === "1";
     // The link opens the source article in a new tab; that default is not
-    // prevented.  The feed is brought into view and the pin is lit so the
-    // headline stays in sync with the map, without a Streamlit rerun that
-    // would interrupt the tab that is opening.
+    // prevented for a real story.  The feed is brought into view and the
+    // pin is lit so the headline stays in sync with the map, without a
+    // Streamlit rerun that would interrupt the tab that is opening.
     const card = parentDoc.querySelector('[data-article="' + articleId + '"]');
     if (card) {
       const feed = parentDoc.querySelector(".st-key-tp_feed_pane");
@@ -695,6 +747,7 @@ TEMPLATE = r"""
       }
       emphasise(card.getAttribute("data-locality"));
     }
+    if (synthetic) event.preventDefault();
   }
 
   // A theme choice re-opens the popover after the re-run, which leaves it
@@ -717,8 +770,10 @@ TEMPLATE = r"""
   parentDoc.addEventListener("click", onThemeChoice);
   parentDoc.addEventListener("mouseover", onMouseOver, true);
   parentDoc.addEventListener("mouseout", onMouseOut, true);
+  parentDoc.addEventListener("pointerdown", rememberDropdownState, true);
   parentDoc.addEventListener("click", onMapControlClick);
   parentDoc.addEventListener("click", onMarqueeClick);
+  parentDoc.addEventListener("click", onDropdownClick);
 
   function dispose() {
     parentDoc.removeEventListener("click", onThemeChoice);

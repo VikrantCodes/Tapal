@@ -66,6 +66,10 @@ ROUTER_MODEL = os.getenv("ROUTER_MODEL", "").strip()
 ANSWER_MODEL = os.getenv("ANSWER_MODEL", "").strip()
 FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "").strip()
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
+# A health check runs while the page is rendering, so it has to fail fast:
+# an unreachable server must not hold the dashboard for the generation
+# timeout.
+HEALTH_TIMEOUT = float(os.getenv("HEALTH_TIMEOUT", "3"))
 EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "default")  # default | ollama
 
 # RAG distance thresholds (cosine distance, 0..2, lower = more similar).
@@ -83,6 +87,8 @@ GOA_DISTRICTS = os.path.join(DATA_DIR, "goa_districts.geojson")
 GOA_TALUKAS = os.path.join(DATA_DIR, "goa_talukas.geojson")
 # Maharashtra and Karnataka, clipped to a window around Goa: map context only.
 GOA_CONTEXT_STATES = os.path.join(DATA_DIR, "goa_context_states.geojson")
+# The national highways through Goa, clipped to the map window.
+GOA_HIGHWAYS = os.path.join(DATA_DIR, "goa_highways.geojson")
 PLACES_PATH = os.path.join(DATA_DIR, "places.json")
 
 DEMO_MODE = os.getenv("DEMO_MODE") == "1"

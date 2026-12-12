@@ -358,10 +358,13 @@ def test_the_ticker_items_are_clickable():
     assert "focus-visible" in APP
     bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
     assert "onMarqueeClick" in bridge
-    # The link must still open the source: the handler must not swallow it.
+    # A real headline opens the source: the handler must not swallow it.
     handler = bridge[bridge.index("function onMarqueeClick"):]
     handler = handler[: handler.index("\n  function ")]
-    assert "preventDefault" not in handler
+    assert "if (synthetic) event.preventDefault();" in handler
+    # A synthetic headline points at a host that does not resolve, so it
+    # selects the dispatch instead of opening a dead page.
+    assert 'data-demo="1"' in APP
 
 
 def test_the_ticker_pauses_under_the_pointer():
@@ -418,6 +421,111 @@ def test_the_pins_are_spread_by_their_size():
     # The markers are small: a busy pin must not swallow its neighbours.
     assert _pin_size(20, 20) <= 24
     assert _pin_size(1, 20) < _pin_size(20, 20)
+
+
+# ------------------------------------------------------------ map boundaries
+
+
+def test_the_internal_boundaries_are_perceptible():
+    """#1A1A1A on the #0A0A0A land is 1.2:1: the talukas disappeared."""
+    from tapal.theme import DARK, LIGHT
+
+    def luminance(colour: str) -> float:
+        value = int(colour.lstrip("#"), 16) / 255
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+
+    def ratio(fg: str, bg: str) -> float:
+        a, b = luminance(fg), luminance(bg)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+    # A map line is not a control, but it has to be visible.
+    assert ratio(DARK.taluka_line, DARK.land) >= 2.5
+    assert ratio(DARK.district_line, DARK.land) >= 3.5
+    assert ratio(LIGHT.taluka_line, LIGHT.land) >= 1.4
+    assert ratio(LIGHT.district_line, LIGHT.land) >= 2.0
+
+
+def test_the_neighbouring_states_are_named():
+    """Maharashtra and Karnataka were drawn but never labelled."""
+    source = (ROOT / "src" / "tapal" / "mapview.py").read_text()
+    assert "_context_label_point" in source
+    assert "MAHARASHTRA" not in source  # the name comes from the data
+    assert "Neighbouring state" in source
+    assert 'meta={"lod": LOD_STATE}' in source
+
+
+def test_the_map_controls_show_which_way_a_toggle_is_set():
+    """The pulse button looked the same whether it was on or off."""
+    assert '.tp-mapctl[data-state="on"]' in APP
+    assert 'aria-pressed="true"' in APP
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    assert 'setAttribute("aria-pressed"' in bridge
+
+
+def test_an_open_dropdown_closes_on_a_second_click():
+    """react-aria kept the listbox open, so it could not be closed."""
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    assert "onDropdownClick" in bridge
+    assert 'aria-expanded") !== "true"' in bridge
+    assert 'key: "Escape"' in bridge
+
+
+def test_the_health_check_fails_fast_and_is_cached():
+    """A health check with the generation timeout held the page for 2 min."""
+    from tapal.config import HEALTH_TIMEOUT, LLM_TIMEOUT
+    from tapal.providers import HEALTH_CACHE_TTL
+
+    assert HEALTH_TIMEOUT <= 5
+    assert HEALTH_TIMEOUT < LLM_TIMEOUT
+    assert 0 < HEALTH_CACHE_TTL <= 60
+    source = (ROOT / "src" / "tapal" / "providers.py").read_text()
+    assert "with_options(timeout=HEALTH_TIMEOUT)" in source
+    assert "timeout=HEALTH_TIMEOUT" in source
+
+
+def test_the_feed_actions_are_compact():
+    """At 40px the two buttons under every card made the feed twice as long."""
+    assert ".st-key-tp_feed_pane [data-testid=\"stButton\"] button" in APP
+    assert "min-height: 30px !important" in APP
+
+
+# ------------------------------------------------------------------ highways
+
+
+def test_the_national_highways_are_drawn():
+    """The map had no roads at all: the national highways through Goa."""
+    from tapal.geo import load_highways
+
+    roads = load_highways()
+    assert roads, "no highway data"
+    names = {f.get("properties", {}).get("name") for f in roads}
+    assert any(str(n).startswith("NH") for n in names), names
+    source = (ROOT / "src" / "tapal" / "mapview.py").read_text()
+    assert "load_highways()" in source
+    assert "National highway" in source
+    # The file is a context layer, not the hundred-megabyte original.
+    size = (ROOT / "data" / "goa_highways.geojson").stat().st_size
+    assert size < 100_000, size
+
+
+def test_goa_reads_as_a_shape_of_its_own():
+    """The neighbouring states were within 3/255 of Goa's own land."""
+    from tapal.theme import DARK, LIGHT
+
+    def luminance(colour: str) -> float:
+        value = int(colour.lstrip("#"), 16) / 255
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+
+    def ratio(fg: str, bg: str) -> float:
+        a, b = luminance(fg), luminance(bg)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+    # Goa against the land around it.
+    assert ratio(DARK.land, DARK.context[0]) >= 1.6
+    assert ratio(LIGHT.land, LIGHT.context[0]) >= 1.3
+    # The sea against the land.
+    assert ratio(DARK.land, DARK.sea) >= 1.6
+    assert ratio(LIGHT.land, LIGHT.sea) >= 1.0
 
 
 def test_mid_word_snippets_are_trimmed_on_repair(tmp_path):

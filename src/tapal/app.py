@@ -44,7 +44,13 @@ from tapal.llm import llm_available, provider_status
 from tapal.mapview import empty_figure, goa_map_figure
 from tapal.places import load_places, place_by_name
 from tapal import config, providers
-from tapal.providers import ProviderError, get_provider, set_active_model
+from tapal.providers import (
+    ProviderError,
+    clear_health_cache,
+    get_provider,
+    provider_health,
+    set_active_model,
+)
 from tapal.scrapers import run_all
 from tapal.store import (
     backfill_locations,
@@ -58,9 +64,8 @@ from tapal.store import (
 from tapal.theme import Theme, get_theme
 
 DISCLAIMER = (
-    "Summaries are AI generated where available and may be inaccurate; "
-    "otherwise the text is taken from the source. "
-    "Always check the source link before acting on any news."
+    "AI summaries may be inaccurate; other text comes from the source. "
+    "Check the source link before acting on any news."
 )
 
 st.set_page_config(
@@ -355,6 +360,17 @@ def _inject_css(theme: Theme) -> None:
         section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {{
           background: {theme.bg} !important;
           border-right: 1px solid {theme.border};
+        }}
+        /* Streamlit pads the sidebar by 3.75rem at the bottom, which pushed
+           the key and the disclaimer past the frame and left the sidebar
+           scrolling for 20px. */
+        section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {{
+          padding-bottom: .6rem !important;
+        }}
+        /* The widgets are 1rem apart by default, which is more than the
+           sidebar needs once the key and the disclaimer are in it. */
+        section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{
+          gap: .62rem !important;
         }}
         section[data-testid="stSidebar"] .stRadio label,
         section[data-testid="stSidebar"] .stSelectbox label,
@@ -712,6 +728,19 @@ def _inject_css(theme: Theme) -> None:
         }}
 
         /* ---------- story cards ---------- */
+        /* The actions under a card are a small pair of buttons, not the
+           main call to action: at Streamlit's default 40px they made the
+           feed twice as long as it needed to be. */
+        .st-key-tp_feed_pane [data-testid="stButton"] button {{
+          min-height: 30px !important;
+          height: 30px !important;
+          padding: 0 .55rem !important;
+          font-size: .74rem !important;
+          border-radius: 8px !important;
+        }}
+        .st-key-tp_feed_pane [data-testid="stElementContainer"] {{
+          margin-bottom: .1rem;
+        }}
         .tp-card {{
           position: relative;
           background: {theme.surface};
@@ -862,6 +891,22 @@ def _inject_css(theme: Theme) -> None:
         .tp-mapctl:hover {{
           border-color: {theme.border_strong}; background: {theme.surface_alt};
           transform: translateY(-1px);
+        }}
+        /* A toggle has to show which way it is set.  The pulse button kept
+           the plain control look in both states, so "Pulse: On" read the
+           same as "Pulse: Off". */
+        .tp-mapctl[data-state="on"] {{
+          background: {theme.text};
+          border-color: {theme.text};
+          color: {theme.bg};
+        }}
+        .tp-mapctl[data-state="on"]:hover {{
+          background: {theme.text};
+          border-color: {theme.text};
+          opacity: .88;
+        }}
+        .tp-mapctl:focus-visible {{
+          outline: 2px solid {theme.text}; outline-offset: 2px;
         }}
         .tp-mapctl.wide {{ font-size: .7rem; font-weight: 600; }}
 
@@ -1017,7 +1062,7 @@ def _inject_css(theme: Theme) -> None:
         /* The disclaimer is a long block, so it is drawn in the text
            colour: the muted grey was too dim to read in the sidebar. */
         .tp-note {{
-          font-size: .66rem; line-height: 1.5;
+          font-size: .63rem; line-height: 1.45;
           color: {theme.text}; opacity: .78;
         }}
     </style>
@@ -1043,9 +1088,16 @@ def _render_headline_strip(articles: list[dict]) -> None:
         link = _esc(article.get("link") or "#")
         title = _esc(article.get("title") or "")
         cls = "tp-marquee-item" + (" latest" if latest else "")
+        # A synthetic record points at a placeholder host that does not
+        # resolve, so opening it would take the reader to a dead page.  It
+        # is marked instead, and the bridge brings the dispatch into view.
+        demo = _is_demo_record(article)
+        attrs = f'data-article-id="{article_id}"'
+        if demo:
+            attrs += ' data-demo="1"'
         return (
             f'<a class="{cls}" href="{link}" target="_blank" '
-            f'rel="noopener noreferrer" data-article-id="{article_id}">'
+            f'rel="noopener noreferrer" {attrs}>'
             f"<b>{title}</b></a>"
         )
 
@@ -1081,7 +1133,7 @@ def _render_map_controls() -> None:
           <button class="tp-mapctl wide" data-mapctl="reset" title="Reset the view"
                   aria-label="Reset the map view">Reset view</button>
           <button class="tp-mapctl wide" data-mapctl="pulse" data-state="on"
-                  aria-label="Toggle the pin pulse">Pulse: On</button>
+                  aria-pressed="true" aria-label="Toggle the pin pulse">Pulse: On</button>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1135,6 +1187,8 @@ def _on_provider_change(widget_key: str) -> None:
     st.session_state["applied_model"] = ""
     for key in ("settings_model", "ask_model"):
         st.session_state.pop(key, None)
+    # The old health report belongs to the old provider.
+    clear_health_cache()
 
 
 def _on_model_change(widget_key: str) -> None:
@@ -1145,6 +1199,8 @@ def _on_model_change(widget_key: str) -> None:
     st.session_state["tp_model"] = model
     _apply_model_choice(model)
     st.session_state["applied_model"] = model
+    # The server may not have this model loaded; the status has to say so.
+    clear_health_cache()
 
 
 def _on_endpoint_change() -> None:
@@ -1154,6 +1210,8 @@ def _on_endpoint_change() -> None:
     providers.set_active_endpoint(url, key)
     settings.set_setting("base_url", url)
     settings.set_setting("api_key", key)
+    # A different endpoint is a different server.
+    clear_health_cache()
 
 
 def _render_model_controls(prefix: str) -> None:
@@ -1300,10 +1358,8 @@ def _active_provider() -> str:
 def _provider_health() -> tuple[str, bool]:
     """The active provider's name and whether it is reachable."""
     active = _active_provider()
-    for entry in provider_status()["health"]:
-        if entry.provider == active:
-            return entry.provider, bool(entry.ok)
-    return active, False
+    entry = provider_health(active)
+    return entry.provider, bool(entry.ok)
 
 
 def _render_settings_popover() -> None:
@@ -1452,12 +1508,13 @@ def _render_provider_status() -> None:
     or which model it actually has loaded.  The status is checked against
     the running server, so an unreachable endpoint or an unloaded model is
     visible before the question is asked.
+
+    Only the active provider is checked: probing all three would add the
+    timeout of every unreachable server to every render.
     """
     provider = _active_provider()
     model = _canonical_model() or st.session_state.get("applied_model") or "default"
-    entry = next(
-        (h for h in provider_status()["health"] if h.provider == provider), None
-    )
+    entry = provider_health(provider)
     if entry is None:
         st.markdown(
             f'<div class="tp-status warn"><b>{_esc(provider)}</b> · '
@@ -2556,12 +2613,8 @@ def main() -> None:
                 "briefing and insights still work."
             )
         else:
-            active = next(
-                (h for h in provider_status()["health"]
-                 if h.provider == _active_provider()),
-                None,
-            )
-            if active is not None and not active.ok:
+            active = provider_health(_active_provider())
+            if not active.ok:
                 st.warning(
                     f"Inference provider '{active.provider}' is not ready "
                     f"({active.base_url}): {active.detail or active.error}. "
