@@ -289,6 +289,7 @@ TEMPLATE = r"""
   function marqueeFrame(now) {
     const dt = Math.min((now - marqueeLast) / 1000, 0.25);
     marqueeLast = now;
+    const mq = parentDoc.querySelector(".tp-marquee");
     const track = parentDoc.querySelector(".tp-marquee-track");
     if (track) {
       const width = track.scrollWidth;
@@ -298,9 +299,16 @@ TEMPLATE = r"""
           marqueeWidth = width;
           marqueeOffset = -((-marqueeOffset) % width);
         }
-        marqueeOffset -= dt * 30;
-        if (-marqueeOffset >= marqueeWidth) {
-          marqueeOffset += marqueeWidth;
+        // The strip is scrolled by script, so the CSS "animation-play-state"
+        // never paused it: the headlines moved out from under the pointer
+        // and could not be clicked.  The scroll stops while the pointer is
+        // over the strip.
+        const hovered = mq && mq.matches(":hover");
+        if (!hovered) {
+          marqueeOffset -= dt * 30;
+          if (-marqueeOffset >= marqueeWidth) {
+            marqueeOffset += marqueeWidth;
+          }
         }
         track.style.transform = "translateX(" + marqueeOffset + "px)";
       }
@@ -668,20 +676,25 @@ TEMPLATE = r"""
     if (!link) return;
     const articleId = link.getAttribute("data-article-id");
     if (!articleId) return;
-    // Find the story card and click its "Show on map" button or "Read story" button.
-    const card = parentDoc.querySelector(`[data-article="${articleId}"]`);
+    // The link opens the source article in a new tab; that default is not
+    // prevented.  The feed is brought into view and the pin is lit so the
+    // headline stays in sync with the map, without a Streamlit rerun that
+    // would interrupt the tab that is opening.
+    const card = parentDoc.querySelector('[data-article="' + articleId + '"]');
     if (card) {
-      const mapBtn = card.querySelector('[data-mapctl="show-map"]') ||
-                     card.querySelector('button[key^="map_"]');
-      if (mapBtn) {
-        mapBtn.click();
+      const feed = parentDoc.querySelector(".st-key-tp_feed_pane");
+      if (feed) {
+        const cr = card.getBoundingClientRect();
+        const fr = feed.getBoundingClientRect();
+        feed.scrollTo({
+          top: feed.scrollTop + (cr.top - fr.top) - fr.height / 3,
+          behavior: "smooth"
+        });
       } else {
-        // Fallback: scroll the card into view and highlight it.
         card.scrollIntoView({behavior: "smooth", block: "center"});
-        emphasise(card.getAttribute("data-locality"));
       }
+      emphasise(card.getAttribute("data-locality"));
     }
-    event.preventDefault();
   }
 
   // A theme choice re-opens the popover after the re-run, which leaves it

@@ -147,6 +147,47 @@ def _esc(text: object) -> str:
     return html.escape(str(text if text is not None else ""))
 
 
+def _alpha(colour: str, alpha: float) -> str:
+    """A palette colour at a given opacity.
+
+    The themes have a fixed set of tokens, so a control border is made by
+    fading the muted token rather than by inventing a new colour.
+    """
+    value = str(colour or "").strip().lstrip("#")
+    if len(value) == 3:
+        value = "".join(c * 2 for c in value)
+    if len(value) != 6:
+        return colour
+    try:
+        r, g, b = (int(value[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return colour
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
+def _format_timestamp(value: object, *, compact: bool = False) -> str:
+    """A stored timestamp as "12 Dec 05:02" (or "12 Dec 2026, 05:02").
+
+    The stored value is "YYYY-MM-DD HH:MM:SS", but some feeds carry odd
+    spacing and ISO separators.  Parsing it here means the same timestamp
+    is rendered the same way everywhere, and never as "05:58 :50".
+    """
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ""
+    text = text.replace("T", " ").split("+")[0].strip()
+    try:
+        dt = datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        try:
+            dt = datetime.strptime(text[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            return text[:19]
+    if compact:
+        return dt.strftime("%d %b %H:%M")
+    return dt.strftime("%d %b %Y, %H:%M")
+
+
 def _category_colour(cat: str | None) -> str:
     """The colour for a category in the active theme."""
     dark = _theme().name == "dark"
@@ -351,8 +392,59 @@ def _inject_css(theme: Theme) -> None:
         [data-testid="stSelectbox"] [role="combobox"],
         [data-testid="stMultiSelect"] [role="combobox"] {{
           background: {theme.surface} !important;
-          border: 1px solid {theme.border} !important;
+          /* A 1px #1A1A1A border is 1.2:1 on the #0A0A0A surface, so the
+             control read as a flat, inactive box.  The border is the muted
+             token at half strength: still the palette, but clearly a
+             control. */
+          border: 1px solid {_alpha(theme.muted, 0.7)} !important;
           border-radius: 9px !important;
+          color: {theme.text} !important;
+          min-height: 40px;
+        }}
+        [data-testid="stSelectbox"] .react-aria-ComboBox > div:hover,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox > div:hover {{
+          border-color: {theme.muted} !important;
+        }}
+        /* The open/closed state has to be visible: the border brightens and
+           a focus ring appears while the listbox is open. */
+        [data-testid="stSelectbox"] .react-aria-ComboBox > div:focus-within,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox > div:focus-within,
+        [data-testid="stSelectbox"] [role="combobox"]:focus-within,
+        [data-testid="stMultiSelect"] [role="combobox"]:focus-within {{
+          border-color: {theme.text} !important;
+          box-shadow: 0 0 0 1px {theme.text} !important;
+          outline: none !important;
+        }}
+        [data-testid="stSelectbox"] .react-aria-ComboBox input,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox input {{
+          color: {theme.text} !important;
+          caret-color: {theme.text} !important;
+        }}
+        [data-testid="stSelectbox"] .react-aria-ComboBox input::placeholder,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox input::placeholder {{
+          color: {theme.muted} !important;
+          opacity: 1 !important;
+        }}
+        /* The placeholder the closed control shows ("Choose options") is
+           not an input placeholder: it is a span, and it was painted in
+           Streamlit's own text colour, so it was near invisible. */
+        [data-testid="stSelectbox"] .react-aria-ComboBox [data-placeholder],
+        [data-testid="stMultiSelect"] .react-aria-ComboBox [data-placeholder] {{
+          color: {theme.muted} !important;
+          opacity: 1 !important;
+        }}
+        /* The chevron is the open/close affordance, so it is drawn in the
+           text colour rather than the muted one. */
+        [data-testid="stSelectbox"] .react-aria-ComboBox svg,
+        [data-testid="stMultiSelect"] .react-aria-ComboBox svg {{
+          fill: {theme.text} !important;
+        }}
+        /* A chosen value is a chip, and it has to look like one. */
+        [data-testid="stSelectbox"] .react-aria-ComboBox [role="button"],
+        [data-testid="stMultiSelect"] .react-aria-ComboBox [role="button"] {{
+          background: {theme.surface_alt} !important;
+          border: 1px solid {_alpha(theme.muted, 0.7)} !important;
+          border-radius: 6px !important;
           color: {theme.text} !important;
         }}
         [data-testid="stSelectbox"] .react-aria-ComboBox button,
@@ -360,10 +452,6 @@ def _inject_css(theme: Theme) -> None:
           background: transparent !important;
           color: {theme.text} !important;
           border-color: {theme.border} !important;
-        }}
-        [data-testid="stSelectbox"] .react-aria-ComboBox svg,
-        [data-testid="stMultiSelect"] .react-aria-ComboBox svg {{
-          fill: {theme.muted} !important;
         }}
         [data-testid="stSelectbox"] [role="listbox"],
         [data-testid="stMultiSelect"] [role="listbox"] {{
@@ -514,8 +602,7 @@ def _inject_css(theme: Theme) -> None:
         .tp-health {{
           display: inline-flex; align-items: center; gap: .4rem;
           font-size: .68rem; font-weight: 600; letter-spacing: .05em;
-          text-transform: uppercase; color: {theme.muted}; white-space: nowrap;
-        }}
+          text-transform: uppercase; color: {theme.muted}; white-space: nowrap;        }}
         .tp-led {{ width: 7px; height: 7px; border-radius: 50%; background: {theme.muted}; flex: none; }}
         .tp-led.on {{ background: #22C55E; box-shadow: 0 0 8px rgba(34,197,94,.7); }}
         .tp-led.off {{ background: #EF4444; }}
@@ -540,9 +627,10 @@ def _inject_css(theme: Theme) -> None:
         @keyframes tpPulse {{ 0%,100% {{ opacity: 1; }} 50% {{ opacity: .3; }} }}
         .tp-marquee {{
           flex: 1; min-width: 0; overflow: hidden;
-          /* Fade the edges so text never looks cut off. */
-          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%);
-          mask-image: linear-gradient(90deg, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%);
+          /* Fade the edges so text never looks cut off.  The fade is wide
+             enough that an item dissolves rather than being sliced. */
+          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 72px, #000 calc(100% - 72px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 72px, #000 calc(100% - 72px), transparent 100%);
         }}
         .tp-marquee-track {{
           display: inline-flex; gap: 2.4rem; white-space: nowrap;
@@ -550,10 +638,28 @@ def _inject_css(theme: Theme) -> None:
           will-change: transform;
         }}
         .tp-marquee:hover .tp-marquee-track {{ animation-play-state: paused; }}
+        /* The headlines are links to the source.  "pointer-events: none"
+           made them inert, so a headline could not be opened at all. */
         .tp-marquee-item {{
-          font-size: .74rem; color: {theme.muted}; pointer-events: none;
+          font-size: .74rem; color: {theme.muted};
           display: inline-flex; align-items: center; gap: .45rem;
           padding-left: 1.1rem;
+          cursor: pointer;
+          text-decoration: none;
+          transition: color .15s ease, opacity .15s ease;
+          opacity: .85;
+        }}
+        .tp-marquee-item:hover {{
+          opacity: 1;
+          text-decoration: underline;
+          text-underline-offset: 3px;
+        }}
+        .tp-marquee-item:hover b {{ color: {theme.text}; }}
+        .tp-marquee-item:focus-visible {{
+          outline: 2px solid {theme.text};
+          outline-offset: 3px;
+          border-radius: 3px;
+          opacity: 1;
         }}
         .tp-marquee-item b {{ color: {theme.text}; font-weight: 600; }}
         .tp-marquee-item.latest b {{ color: {theme.text}; }}
@@ -561,6 +667,32 @@ def _inject_css(theme: Theme) -> None:
           content: 'LATEST'; font-size: .52rem; font-weight: 800; letter-spacing: .14em;
           color: {theme.bg}; background: {theme.text}; padding: .08rem .3rem; border-radius: 4px;
         }}
+
+        /* ---------- backend status ---------- */
+        /* The provider readout is a live check, not a label: it says
+           whether the server answered and which model it has loaded. */
+        .tp-status {{
+          display: flex; flex-direction: column; gap: .1rem;
+          font-size: .74rem; line-height: 1.35;
+          padding: .42rem .6rem; border-radius: 10px;
+          border: 1px solid {theme.border};
+          background: {theme.surface};
+          color: {theme.text};
+        }}
+        .tp-status span {{
+          font-size: .66rem; color: {theme.muted};
+          overflow: hidden; text-overflow: ellipsis;
+        }}
+        .tp-status.ok {{ border-color: {_alpha(theme.muted, 0.7)}; }}
+        .tp-status.ok b {{ color: {theme.text}; }}
+        .tp-status.warn {{
+          border-color: {theme.text};
+        }}
+        .tp-status.bad {{
+          border-color: {theme.text};
+          background: {theme.surface_alt};
+        }}
+        .tp-status.bad b {{ color: {theme.text}; }}
 
         /* ---------- sidebar ---------- */
         .tp-label {{
@@ -799,6 +931,20 @@ def _inject_css(theme: Theme) -> None:
           font-size: .72rem; color: {theme.muted}; margin-bottom: .4rem;
         }}
         .tp-count b {{ color: {theme.text}; font-weight: 700; }}
+        /* The filter bar is the loudest line in the feed column: a filter
+           narrows the map as well, and that must not be missed. */
+        .tp-filterbar {{
+          display: flex; align-items: center; gap: .4rem;
+          font-size: .72rem; color: {theme.muted};
+          padding: .34rem .55rem; margin-bottom: .4rem;
+          border: 1px solid {theme.text}; border-radius: 9px;
+          background: {theme.surface};
+        }}
+        .tp-filterbar b {{ color: {theme.text}; font-weight: 700; }}
+        .tp-filterbar-dot {{
+          width: 6px; height: 6px; border-radius: 50%;
+          background: {theme.text}; flex: 0 0 auto;
+        }}
 
         /* ---------- compact mode ---------- */
         /* Compact mode: the toggle adds this class to the app container. */
@@ -853,14 +999,29 @@ def _inject_css(theme: Theme) -> None:
         .tp-brief-item small {{ color: {theme.muted}; font-size: .66rem; }}
 
         /* ---------- legend (outside the map) ---------- */
-        .tp-legend {{ display: flex; flex-wrap: wrap; gap: .3rem .8rem; }}
-        .tp-legend-item {{
-          display: inline-flex; align-items: center; gap: .35rem;
-          font-size: .7rem; color: {theme.muted}; white-space: nowrap;
+        /* Two columns: in one column the key was taller than the filter
+           it belongs to and pushed the rest of the sidebar down. */
+        .tp-legend {{
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: .22rem .5rem;
         }}
-        .tp-legend-item i {{ width: 8px; height: 8px; border-radius: 50%; display: inline-block; }}
-        </style>
-        """,
+        .tp-legend-item {{
+          display: inline-flex; align-items: center; gap: .3rem;
+          font-size: .66rem; color: {theme.muted}; white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis;
+        }}
+        .tp-legend-item i {{ width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }}
+
+        /* ---------- fine print ---------- */
+        /* The disclaimer is a long block, so it is drawn in the text
+           colour: the muted grey was too dim to read in the sidebar. */
+        .tp-note {{
+          font-size: .66rem; line-height: 1.5;
+          color: {theme.text}; opacity: .78;
+        }}
+    </style>
+    """,
         unsafe_allow_html=True,
     )
 
@@ -1224,7 +1385,7 @@ def _render_header(snapshot: dict, headline: str) -> None:
         # It counts the LOCAL stories, because those are the ones the feed
         # and the map show; the full corpus is in the tooltip.
         overview = snapshot["overview"]
-        updated = (overview.get("latest") or "")[:16].replace("T", " ")
+        updated = _format_timestamp(overview.get("latest"), compact=True)
         local = int(overview.get("local", overview.get("total", 0)))
         corpus = int(overview.get("total", local))
         status = (
@@ -1244,7 +1405,13 @@ def _render_header(snapshot: dict, headline: str) -> None:
     with controls_col:
         c1, c2, c3 = st.columns([1.6, 1.5, 0.7])
         with c1:
-            if st.button("Refresh data", key="header_refresh", width="stretch", type="primary"):
+            # "Refresh" rather than "Refresh data": the metadata beside it
+            # was crowded on a narrow window, and the settings popover
+            # carries the long label.
+            if st.button(
+                "Refresh", key="header_refresh", width="stretch", type="primary",
+                help="Scrape, backfill, enrich and rebuild the index",
+            ):
                 _run_refresh()
         with c2:
             _render_theme_switch()
@@ -1275,10 +1442,51 @@ def _render_ask_model_controls() -> None:
     with c1:
         _render_model_controls("ask")
     with c2:
-        st.caption(
-            f"Using `{_canonical_provider()}` with "
-            f"`{_canonical_model() or 'the default model'}`."
+        _render_provider_status()
+
+
+def _render_provider_status() -> None:
+    """A live readout of the backend that will answer the question.
+
+    A passive "Using X with Y" did not say whether the server was reachable
+    or which model it actually has loaded.  The status is checked against
+    the running server, so an unreachable endpoint or an unloaded model is
+    visible before the question is asked.
+    """
+    provider = _active_provider()
+    model = _canonical_model() or st.session_state.get("applied_model") or "default"
+    entry = next(
+        (h for h in provider_status()["health"] if h.provider == provider), None
+    )
+    if entry is None:
+        st.markdown(
+            f'<div class="tp-status warn"><b>{_esc(provider)}</b> · '
+            f'{_esc(model)}<br><span>No health report for this provider.</span></div>',
+            unsafe_allow_html=True,
         )
+        return
+    if entry.ok:
+        loaded = entry.models or []
+        # The model list is the server's, not ours: it says what is loaded.
+        serving = (
+            "model loaded" if not loaded or model in loaded
+            else f"model not loaded (server has: {', '.join(loaded[:3])})"
+        )
+        ok_class = "ok" if (not loaded or model in loaded) else "warn"
+        detail = f"· {entry.base_url} · {serving}"
+        st.markdown(
+            f'<div class="tp-status {ok_class}"><b>● {_esc(provider)}</b> · '
+            f'{_esc(model)}<br><span>{_esc(detail)}</span></div>',
+            unsafe_allow_html=True,
+        )
+        return
+    reason = entry.error or entry.detail or "the endpoint did not answer"
+    st.markdown(
+        f'<div class="tp-status bad"><b>✕ {_esc(provider)} unreachable</b> · '
+        f'{_esc(model)}<br><span>{_esc(reason)} — '
+        f'answers fall back to keyword search.</span></div>',
+        unsafe_allow_html=True,
+    )
 
 
 # ------------------------------------------------------------------- refresh
@@ -1418,12 +1626,22 @@ def _render_filter_chips(shown: int, total: int, filtered: pd.DataFrame,
     # A chosen place is a selection, not a filter: it does not narrow the
     # list, so it is not counted as one.
     narrowing = [c for c in chips if c[0] != "locality"]
-    extra = f" · {len(narrowing)} filter(s) active" if narrowing else ""
-    st.markdown(
-        f'<div class="tp-count">Showing <b>{shown}</b> of {total} dispatches'
-        f"{extra}</div>",
-        unsafe_allow_html=True,
-    )
+    if narrowing:
+        # The filter state has to be impossible to miss: the header counts
+        # the whole corpus, so without this the map and the feed look like
+        # they are showing all of it.
+        st.markdown(
+            f'<div class="tp-filterbar"><span class="tp-filterbar-dot"></span>'
+            f"<b>{len(narrowing)} filter(s) active</b> · showing "
+            f'<b>{shown}</b> of {total} dispatches</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f'<div class="tp-count">Showing <b>{shown}</b> of {total} dispatches'
+            "</div>",
+            unsafe_allow_html=True,
+        )
     if not narrowing:
         # Nothing is narrowed, so there is no second line to show: the
         # header already describes the whole corpus.
@@ -1482,7 +1700,6 @@ def _render_sidebar(places) -> None:
             "Category", options=[c for c in CATEGORIES if c in cats], key="category",
             format_func=lambda c: f"{CATEGORY_ICON.get(c, '○')}  {c.replace('_', ' ').title()}",
         )
-        _render_legend()
         st.multiselect("District", options=dists, key="district")
         st.multiselect("Taluka", options=talukas, key="taluka")
         st.multiselect(
@@ -1520,7 +1737,18 @@ def _render_sidebar(places) -> None:
                 _run_scrape()
 
         st.divider()
-        st.caption(DISCLAIMER)
+        # The legend sits at the end of the sidebar: between the filters it
+        # pushed District and Taluka out of reach, and eleven swatches in a
+        # narrow column is a wall of colour.
+        _render_legend()
+        st.divider()
+        # The disclaimer is a long block of fine print, so it is drawn in
+        # the text colour rather than the muted one, which was too dim to
+        # read against the sidebar.
+        st.markdown(
+            f'<div class="tp-note">{_esc(DISCLAIMER)}</div>',
+            unsafe_allow_html=True,
+        )
 
 
 # -------------------------------------------------------------- stat rail
@@ -1819,6 +2047,9 @@ def _render_legend() -> None:
     It lives in the sidebar, beside the category filter, so the map area
     holds only geographic labels.  A region name on the map (GOA, ARABIAN
     SEA) can then never be mistaken for a filter control.
+
+    The swatches are laid out in two columns: in one column the key was
+    taller than the filter it belongs to.
     """
     palette = category_colours(_theme().name == "dark")
     items = "".join(
@@ -2400,10 +2631,17 @@ def main() -> None:
                                         f'{_esc(meta.get("title") or "")}</p></div></div>',
                                         unsafe_allow_html=True,
                                     )
+                                    # The timestamp is parsed and rendered in
+                                    # one place, so it never reads as
+                                    # "05:58 :50", and a synthetic source is
+                                    # masked here as well as on the cards.
+                                    source = meta.get("source") or ""
+                                    if _is_demo_record(meta):
+                                        source = DEMO_SOURCE_LABEL
                                     st.caption(
-                                        f"{meta.get('source') or ''}  ·  "
+                                        f"{source}  ·  "
                                         f"{meta.get('locality') or 'Goa-wide'}  ·  "
-                                        f"{meta.get('published') or ''}"
+                                        f"{_format_timestamp(meta.get('published'))}"
                                     )
                                     # The indexed document opens with the
                                     # title; the card already shows it, so
@@ -2412,7 +2650,12 @@ def main() -> None:
                                     title = meta.get("title") or ""
                                     if title and document.startswith(title):
                                         document = document[len(title):].lstrip(" .:-")
-                                    st.write(_clip_text(document, 500))
+                                    excerpt = _clip_text(document, 500)
+                                    st.write(excerpt)
+                                    if excerpt and not excerpt.endswith(("…", ".", "!", "?")):
+                                        # A sentence that stops mid-way is an
+                                        # excerpt, and says so.
+                                        st.caption("Excerpt ends here — open the source for the full report.")
                                     if meta.get("link"):
                                         st.link_button(
                                             "Read at source", meta["link"],

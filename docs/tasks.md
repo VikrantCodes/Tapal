@@ -433,3 +433,45 @@
 - [x] T245 The README screenshots are captured in both themes again, and
   the capture script switches the theme through the dashboard's own
   popover.  Suite: 381 tests
+
+## The interaction audit
+
+- [x] T246 The headline links were inert: `.tp-marquee-item` carried
+  `pointer-events: none`, so a headline could not be opened at all.  The
+  links work again, with a hover underline and a focus ring
+- [x] T247 The strip is scrolled by script, so the CSS
+  `animation-play-state: paused` never applied and the headlines moved out
+  from under the pointer.  The scroll now stops while the pointer is over
+  the strip, and the edge fade is 72px wide
+- [x] T248 The bridge's marquee handler called `preventDefault()`, which
+  swallowed the link.  Clicking a headline opens the source and brings the
+  matching card into view at the same time
+- [x] T249 The sidebar controls had a 1px #1A1A1A border: 1.2:1 on the
+  #0A0A0A surface, so they read as flat and inactive.  The border is the
+  muted token at 70% (3.9:1 dark, 3.5:1 light), the chevron is drawn in
+  the text colour, and the control grows a focus ring
+- [x] T250 The eleven-swatch legend sat between Category and District.
+  It is at the end of the sidebar now, in two columns
+- [x] T251 The fine print was muted grey over a long block.  It is drawn
+  in the text colour at 78%
+- [x] T252 The header carried a 19-character ISO timestamp next to the
+  action buttons.  It reads "12 Dec 05:02" now, the button says "Refresh"
+  and the metadata keeps a 31px gap from the controls
+- [x] T253 The provider readout was passive ("Using X with Y").  It is a
+  live check now: it names the backend, the model, the endpoint and
+  whether that model is loaded, and says so plainly when the endpoint
+  cannot be reached and the answers fall back to keyword search
+- [x] T254 Timestamps are parsed in one place, so a stored value can never
+  read as "05:58 :50", and a snippet that stops mid-sentence is marked
+  with an ellipsis and labelled as an excerpt
+- [x] T255 The pins were spread by a fixed distance in map units, which
+  left the large markers overlapping.  The separation is now measured in
+  pixels against each marker's own radius, and the markers are smaller, so
+  no two solid pins touch (11px clearance at the tightest)
+- [x] T256 The active filter state was a line of text.  It is a bordered
+  bar that says how many filters are on and what is showing
+- [x] T257 Two servers were bound to port 8501 at the same time, so half
+  the measurements were taken against a stale build.  Only one may run
+- [x] T258 Regression tests for the control border, the legend placement,
+  the disclaimer, the ticker, the provider status, the timestamp parsing,
+  the excerpt marking and the pin separation.  Suite: 390 tests

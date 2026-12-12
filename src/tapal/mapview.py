@@ -307,29 +307,51 @@ def _place_labels(
     return placed
 
 
+def _pin_size(count: int, max_count: int, selected: bool = False) -> float:
+    """The diameter of a pin, in pixels.
+
+    A state-wide map carries a pin for every place with a story, so the
+    markers are kept small: a big marker for a busy place would swallow
+    its neighbours in the dense coastal clusters.  The count is in the
+    hover card, not in the size.
+    """
+    size = 8 + 15 * math.sqrt(max(1, count) / max(1, max_count))
+    if selected:
+        size *= 1.12
+    return size
+
+
 def _spread_pins(
-    points: list[tuple[float, float]], min_sep: float = 0.055, max_shift: float = 0.040
+    points: list[tuple[float, float]],
+    radii: list[float] | None = None,
+    gap_px: float = 9.0,
+    max_shift: float = 0.08,
 ) -> list[tuple[float, float]]:
     """Push coincident pins apart ("spiderfy") so none hides another.
 
-    Dense coastal clusters (Bambolim, Panaji, Margao) need more separation
-    at default zoom.  Each close pair is separated symmetrically along the
-    line between them, by at most ``max_shift``.
+    Colva and Margao sit a few kilometres apart and their markers overlap at
+    the default zoom.  The separation is measured in *pixels*: two markers
+    are pushed at least ``r1 + r2 + gap`` apart, so a large pin and a small
+    pin do not land on one another either.  A fixed distance in map units
+    left the big markers overlapping, because the pin size scales with the
+    story count.
     """
+    radii = list(radii) if radii else [8.0] * len(points)
     moved = [list(p) for p in points]
-    for _ in range(5):  # More iterations for better convergence
+    for _ in range(12):
         changed = False
         for i in range(len(moved)):
             for j in range(i + 1, len(moved)):
                 dx = moved[j][0] - moved[i][0]
                 dy = moved[j][1] - moved[i][1]
                 distance = math.hypot(dx, dy)
-                if distance >= min_sep:
+                need = (radii[i] + radii[j] + gap_px) * UNITS_PER_PIXEL
+                if distance >= need:
                     continue
                 if distance < 1e-9:
                     # Exactly coincident: separate along a fixed direction.
                     dx, dy, distance = 0.01, 0.006, math.hypot(0.01, 0.006)
-                shift = (min_sep - distance) / 2
+                shift = (need - distance) / 2
                 ux, uy = dx / distance, dy / distance
                 shift = min(shift, max_shift)
                 moved[i][0] -= ux * shift
@@ -573,29 +595,35 @@ def goa_map_figure(
             continue
         x, y = project(place_lon[name], place_lat[name])
         raw_points.append((x, y))
+    locality_names = [n for n, c in place_counts.items() if c > 0]
+
+    # The marker radius, in pixels, decides how far a pin has to be from its
+    # neighbour: the size scales with the story count, so a busy pin needs
+    # more room than a quiet one.
+    radii: list[float] = []
+    for name in locality_names:
+        size = _pin_size(place_counts[name], max_count, selected_locality == name)
+        radii.append(size / 2)
+
+    # A deterministic jitter first, so two pins never start on the same
+    # pixel; the spread then corrects whatever the jitter brought together.
+    jittered: list[tuple[float, float]] = []
+    for (x, y), name in zip(raw_points, locality_names):
+        h = hashlib.sha1(name.encode()).digest()
+        off = ((h[0] << 8 | h[1]) / 65536 - 0.5) * 0.012
+        jittered.append((x + off, y + off))
+
     # Neighbouring towns (Colva and Margao, Panaji and Taleigao) sit within
     # a few kilometres of each other and their markers overlap.  Spread them
     # apart so every pin stays visible and clickable.
-    spread = [list(p) for p in _spread_pins(raw_points)]
-    # Deterministic jitter per locality to avoid exact marker overlap.
-    # The offset is based on a SHA-1 hash of the locality name.
-    locality_names = [n for n, c in place_counts.items() if c > 0]
-    for i, name in enumerate(locality_names):
-        if i >= len(spread):
-            break
-        h = hashlib.sha1(name.encode()).digest()
-        off = ((h[0] << 8 | h[1]) / 65536 - 0.5) * 0.012
-        spread[i][0] += off
-        spread[i][1] += off
+    spread = _spread_pins(jittered, radii)
 
     for (name, count), (x, y) in zip(
         [(n, c) for n, c in place_counts.items() if c > 0], spread
     ):
         colour = place_colour.get(name, theme.muted)
         is_selected = name == selected_locality
-        size = 11 + 22 * math.sqrt(count / max_count)
-        if is_selected:
-            size *= 1.12
+        size = _pin_size(count, max_count, is_selected)
         pin_x.append(x)
         pin_y.append(y)
         pin_colour.append(colour)
@@ -761,9 +789,9 @@ def goa_map_figure(
         sel_x, sel_y = project(
             place_lon[selected_locality], place_lat[selected_locality]
         )
-        sel_size = 11 + 22 * math.sqrt(
-            place_counts[selected_locality] / (max_count or 1)
-        ) * 1.12
+        sel_size = _pin_size(
+            place_counts[selected_locality], max_count or 1, selected=True
+        )
         sel_colour = place_colour.get(selected_locality, theme.pin_select)
         # A dedicated trace for the pulse.  The client breathes it by
         # restyling the marker, which is far more reliable than Plotly's

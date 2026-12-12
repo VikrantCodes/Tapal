@@ -56,7 +56,9 @@ def _clip_document(text: str, limit: int = 300) -> str:
 
     Cutting mid-word leaves the snippet unreadable, which is what the
     summary of an article ends on.  Text with no space in the window is
-    hard-cut so the ellipsis still fits inside the limit.
+    hard-cut so the ellipsis still fits inside the limit.  A cut that
+    leaves a half-finished sentence is marked with an ellipsis too, so it
+    reads as an excerpt instead of as a complete report.
     """
     text = " ".join((text or "").split())
     if len(text) <= limit:
@@ -159,6 +161,10 @@ def clean_snippet(snippet: str | None) -> str | None:
     text = " ".join(text.split())
     text = re.sub(r"\s+([.,!?;:])", r"\1", text)
     return _clip_document(text, 300) if text else None
+
+
+# A snippet that stops here is an excerpt, not a finished sentence.
+_SENTENCE_END = (".", "!", "?", "…", '"', "'", ")", "]", "”", "’")
 
 
 def _near_duplicate_title(existing: list[str], title: str, ratio: float = TITLE_NEAR_DUP_RATIO) -> bool:
@@ -444,12 +450,13 @@ def repair_mojibake(db_path: str | None = None) -> int:
 
 
 def repair_snippets(db_path: str | None = None) -> int:
-    """Trim stored snippets that were hard-cut mid-word at the old 300 cap.
+    """Repair stored snippets that were cut mid-word or mid-sentence.
 
     Snippets stored before the word-boundary clip end mid-word
     ("…the acc").  The lost words cannot be recovered, so the partial
-    final word is dropped and an ellipsis marks the cut.  Returns the
-    number of rows changed.
+    final word is dropped and an ellipsis marks the cut.  A snippet that
+    ends on a whole word but in the middle of a sentence gets the same
+    mark, so it reads as an excerpt.  Returns the number of rows changed.
     """
     db_path = db_path or config_db_path()
     conn = connect(db_path)
@@ -460,18 +467,20 @@ def repair_snippets(db_path: str | None = None) -> int:
         fixed = 0
         for rid, snippet in rows:
             text = str(snippet)
-            if (
-                len(text) >= 300
-                and text[-1].isalnum()
-                and " " in text
-            ):
+            if not text or text.endswith("…"):
+                continue
+            trimmed = ""
+            if len(text) >= 300 and text[-1].isalnum() and " " in text:
+                # Cut mid-word: drop the partial final word.
                 trimmed = text.rsplit(" ", 1)[0].rstrip(",;:-") + "…"
-                if trimmed != text:
-                    conn.execute(
-                        "UPDATE articles SET snippet = ? WHERE id = ?",
-                        (trimmed, rid),
-                    )
-                    fixed += 1
+            elif len(text) >= 250 and not text.rstrip().endswith(_SENTENCE_END):
+                # Cut mid-sentence: mark it as an excerpt.
+                trimmed = text.rstrip() + "…"
+            if trimmed and trimmed != text:
+                conn.execute(
+                    "UPDATE articles SET snippet = ? WHERE id = ?", (trimmed, rid)
+                )
+                fixed += 1
         conn.commit()
         return fixed
     finally:

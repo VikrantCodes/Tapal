@@ -316,6 +316,110 @@ def test_the_deploy_control_is_hidden():
     assert 'a[href*="streamlit.app"]' in APP
 
 
+# ------------------------------------------------------------ sidebar stack
+
+
+def test_the_legend_does_not_crowd_the_filters():
+    """The key sat between Category and District, squeezing the stack."""
+    sidebar = APP[APP.index("def _render_sidebar("):]
+    sidebar = sidebar[: sidebar.index("def _render_insights")]
+    legend_at = sidebar.index("_render_legend()")
+    # After every filter and the actions, not in the middle of them.
+    for marker in ("st.multiselect(\n            \"Category\"", "st.selectbox(",
+                   "st.toggle(\"Compact cards\""):
+        assert sidebar.index(marker) < legend_at, marker
+    assert "grid-template-columns: 1fr 1fr" in APP
+
+
+def test_the_controls_have_a_visible_border_and_a_focus_ring():
+    """A 1px #1A1A1A border is 1.2:1 on the #0A0A0A surface."""
+    # The muted token at 70% clears 3:1 on the surface in both themes.
+    assert "_alpha(theme.muted, 0.7)" in APP
+    assert "focus-within" in APP
+    assert "min-height: 40px" in APP
+
+
+def test_the_disclaimer_is_readable():
+    """The fine print was muted grey on a long block."""
+    assert "tp-note" in APP
+    assert ".tp-note {" in APP
+    assert "opacity: .78" in APP
+
+
+# ------------------------------------------------------------------ ticker
+
+
+def test_the_ticker_items_are_clickable():
+    """pointer-events: none made every headline inert."""
+    rule = APP[APP.index(".tp-marquee-item {{"):]
+    rule = rule[: rule.index("}}")]
+    assert "pointer-events: none" not in rule
+    assert ".tp-marquee-item:hover" in APP
+    assert "focus-visible" in APP
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    assert "onMarqueeClick" in bridge
+    # The link must still open the source: the handler must not swallow it.
+    handler = bridge[bridge.index("function onMarqueeClick"):]
+    handler = handler[: handler.index("\n  function ")]
+    assert "preventDefault" not in handler
+
+
+def test_the_ticker_pauses_under_the_pointer():
+    """The strip is scrolled by script, so the CSS pause never applied."""
+    bridge = (ROOT / "src" / "tapal" / "bridge.py").read_text()
+    assert 'matches(":hover")' in bridge
+
+
+# ---------------------------------------------------------------- provider
+
+
+def test_the_provider_status_is_a_live_check():
+    """A passive 'Using X with Y' did not say whether the server answered."""
+    assert "def _render_provider_status" in APP
+    assert "tp-status" in APP
+    assert "model loaded" in APP
+    assert "unreachable" in APP
+
+
+def test_the_timestamps_are_parsed_in_one_place():
+    """A stored timestamp must never read as '05:58 :50'."""
+    from tapal.app import _format_timestamp
+
+    assert _format_timestamp("2026-12-11 05:58:50") == "11 Dec 2026, 05:58"
+    assert _format_timestamp("2026-12-11 05:58 :50") == "11 Dec 2026, 05:58"
+    assert _format_timestamp("2026-12-11T05:58:50") == "11 Dec 2026, 05:58"
+    assert _format_timestamp("2026-12-11 05:58:50", compact=True) == "11 Dec 05:58"
+    assert _format_timestamp("") == ""
+
+
+def test_a_clipped_excerpt_is_marked_as_one():
+    """A snippet that stops mid-sentence is an excerpt, not a report."""
+    from tapal.store import _clip_document
+
+    assert _clip_document("a b c", 300) == "a b c"
+    long_text = "word " * 100 + "tail"
+    assert _clip_document(long_text, 50).endswith("…")
+    source = (ROOT / "src" / "tapal" / "store.py").read_text()
+    assert "_SENTENCE_END" in source
+    assert "Excerpt ends here" in APP
+
+
+# -------------------------------------------------------------------- pins
+
+
+def test_the_pins_are_spread_by_their_size():
+    """A fixed distance in map units left the big markers overlapping."""
+    from tapal.mapview import _pin_size, _spread_pins
+
+    # Two big pins need more room than two small ones.
+    close = _spread_pins([(0.0, 0.0), (0.005, 0.0)], [16.0, 16.0])
+    far = _spread_pins([(0.0, 0.0), (0.005, 0.0)], [2.0, 2.0])
+    assert abs(close[0][0] - close[1][0]) > abs(far[0][0] - far[1][0])
+    # The markers are small: a busy pin must not swallow its neighbours.
+    assert _pin_size(20, 20) <= 24
+    assert _pin_size(1, 20) < _pin_size(20, 20)
+
+
 def test_mid_word_snippets_are_trimmed_on_repair(tmp_path):
     """Snippets hard-cut at the old 300 cap lose their partial final word."""
     from tapal.store import clean_and_store, get_articles, repair_snippets
